@@ -1,0 +1,285 @@
+version: 1
+domain: network_dmz
+rules:
+- rule_id: NET-001
+  title: Điểm vào công khai chưa có WAF chặn
+  scope: NODE
+  sources:
+  - MITRE:T1190
+  - OWASP:API2
+  - TCVN11930:2017
+  - CVSS:AV:N
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: High
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - waf_proxy
+    - ingress_gateway
+    - load_balancer
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: is_public_ingress
+      value: true
+    - type: control
+      control: waf_blocking
+      value: false
+  exploit_action_template: Kẻ tấn công gửi payload khai thác trực tiếp tới điểm vào
+    công khai chưa có WAF chặn.
+- rule_id: NET-002
+  title: DMZ thiếu NetworkPolicy Egress
+  scope: NODE
+  sources:
+  - MITRE:T1021
+  - CIS:5.3.2
+  - TCVN11930:2017
+  mitre_tactic: Lateral Movement
+  mitre_technique: T1021
+  severity: High
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - firewall
+    - waf_proxy
+    - load_balancer
+    - ingress_gateway
+    - bastion_vpn
+  required_privilege: ANONYMOUS
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_network_policy_egress
+      value: false
+  exploit_action_template: Kẻ tấn công từ DMZ di chuyển ngang sang vùng APP/DATA do
+    thiếu NetworkPolicy Egress.
+- rule_id: NET-003
+  title: DMZ thiếu NetworkPolicy Ingress
+  scope: NODE
+  sources:
+  - MITRE:T1190
+  - CIS:5.3.2
+  - CWE-284
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: Medium
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - waf_proxy
+    - ingress_gateway
+    - load_balancer
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_network_policy_ingress
+      value: false
+  exploit_action_template: Kẻ tấn công truy cập dịch vụ DMZ từ nguồn không kiểm soát
+    do thiếu NetworkPolicy Ingress.
+- rule_id: NET-004
+  title: Bastion/VPN chưa bật MFA
+  scope: NODE
+  sources:
+  - MITRE:T1133
+  - CIS:5.4.2
+  - TCVN11930:2017
+  mitre_tactic: Initial Access
+  mitre_technique: T1133
+  severity: High
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - bastion_vpn
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_mfa
+      value: false
+  exploit_action_template: Kẻ tấn công dùng thông tin đăng nhập bị lộ để vào Bastion/VPN
+    không có MFA.
+- rule_id: NET-005
+  title: Cân bằng tải công khai có lỗ hổng VA nghiêm trọng
+  scope: NODE
+  sources:
+  - MITRE:T1190
+  - OWASP:API8
+  - CVSS:AV:N/AC:L
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: Critical
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - load_balancer
+    - ingress_gateway
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: is_public_ingress
+      value: true
+    - type: finding_match
+      jira_tag: VA-CVE
+      severities:
+      - Critical
+      - High
+  exploit_action_template: Kẻ tấn công khai thác CVE Critical/High trên thiết bị biên
+    công khai để chiếm quyền điều khiển.
+- rule_id: NET-006
+  title: NetworkPolicy quá rộng trong DMZ
+  scope: NODE
+  sources:
+  - MITRE:T1021
+  - CIS:5.3.2
+  - CAPEC:122
+  mitre_tactic: Lateral Movement
+  mitre_technique: T1021
+  severity: High
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - firewall
+    - waf_proxy
+    - load_balancer
+    - ingress_gateway
+    - bastion_vpn
+  required_privilege: ANONYMOUS
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_overly_permissive_netpol
+      value: true
+  exploit_action_template: Kẻ tấn công lợi dụng NetworkPolicy mở hoàn toàn để quét
+    và di chuyển ngang trong DMZ.
+- rule_id: NET-007
+  title: Dịch vụ DMZ chạy quyền root/privileged
+  scope: NODE
+  sources:
+  - MITRE:T1611
+  - CIS:5.2.1
+  - CWE-250
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1611
+  severity: High
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - web_app
+    - waf_proxy
+    - load_balancer
+  required_privilege: ANONYMOUS
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: runs_as_root_or_privileged
+      value: true
+  exploit_action_template: Kẻ tấn công khai thác dịch vụ DMZ chạy root để thoát khỏi
+    tiến trình và chiếm host.
+- rule_id: NET-008
+  title: Ingress có custom NGINX snippet
+  scope: NODE
+  sources:
+  - MITRE:T1190
+  - OWASP:API8
+  - CWE-94
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: High
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - ingress_gateway
+    - waf_proxy
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_custom_nginx_snippet
+      value: true
+  exploit_action_template: Kẻ tấn công lợi dụng custom NGINX snippet để chèn cấu hình
+    hoặc thực thi lệnh.
+- rule_id: NET-009
+  title: DMZ thiếu kiểm soát ingress hoặc egress
+  scope: NODE
+  sources:
+  - MITRE:T1021
+  - CIS:5.3.2
+  - TCVN11930:2017
+  mitre_tactic: Lateral Movement
+  mitre_technique: T1021
+  severity: Medium
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - firewall
+    - waf_proxy
+    - load_balancer
+    - ingress_gateway
+    - bastion_vpn
+  required_privilege: ANONYMOUS
+  granted_privilege: OPERATOR
+  default_condition:
+    op: OR
+    children:
+    - type: exposure_flag
+      flag: has_network_policy_ingress
+      value: false
+    - type: exposure_flag
+      flag: has_network_policy_egress
+      value: false
+  exploit_action_template: Kẻ tấn công lợi dụng thiếu kiểm soát ingress hoặc egress
+    để mở rộng truy cập trong DMZ.
+- rule_id: NET-010
+  title: Đối tác ngoài đặt trong DMZ chưa có kiểm soát
+  scope: NODE
+  sources:
+  - MITRE:T1199
+  - OWASP:API2
+  - CAPEC:151
+  mitre_tactic: Initial Access
+  mitre_technique: T1199
+  severity: Medium
+  match:
+    zones:
+    - DMZ
+    component_types:
+    - external_saas
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: is_public_ingress
+      value: true
+  exploit_action_template: Kẻ tấn công khai thác kết nối đối tác đặt trong DMZ để
+    mạo danh luồng tin cậy.

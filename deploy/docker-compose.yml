@@ -1,0 +1,140 @@
+name: sac-tm-platform
+
+x-backend-env: &backend-env
+  SAC_APP_ENV: ${SAC_APP_ENV:-production}
+  SAC_ENABLE_CLOUD_IAC: ${SAC_ENABLE_CLOUD_IAC:-false}
+  SAC_DATABASE_URL: postgresql+psycopg2://sac_app_user:${SAC_DB_APP_PASSWORD:-sac_app_dev_pwd}@postgres:5432/${SAC_DB_NAME:-sac_tm}
+  SAC_MIGRATION_DATABASE_URL: postgresql+psycopg2://sac_owner:${SAC_DB_OWNER_PASSWORD:-sac_owner_dev_pwd}@postgres:5432/${SAC_DB_NAME:-sac_tm}
+  SAC_KEYCLOAK_ISSUER: ${SAC_KEYCLOAK_ISSUER:-http://localhost:18081/realms/sac-tm}
+  SAC_KEYCLOAK_AUDIENCE: ${SAC_KEYCLOAK_AUDIENCE:-sac-tm-backend}
+  SAC_KEYCLOAK_JWKS_URL: ${SAC_KEYCLOAK_JWKS_URL:-http://keycloak:8080/realms/sac-tm/protocol/openid-connect/certs}
+  SAC_KMS_PROVIDER: ${SAC_KMS_PROVIDER:-local}
+  SAC_KMS_LOCAL_KEK_B64: ${SAC_KMS_LOCAL_KEK_B64:?SAC_KMS_LOCAL_KEK_B64 must be set (base64 32-byte dev KEK)}
+  SAC_KMS_LOCAL_KEY_ID: ${SAC_KMS_LOCAL_KEY_ID:-sac-tm-dev-kek-v1}
+  SAC_AUDIT_SINK: ${SAC_AUDIT_SINK:-file}
+  SAC_AUDIT_FILE_PATH: /var/lib/sac-tm/audit/audit.jsonl
+  SAC_DRAWIO_PUBLIC_PATH: /drawio/
+  SAC_CORS_ORIGINS: ${SAC_CORS_ORIGINS:-http://localhost:18080}
+  SAC_AI_PROVIDER: ${SAC_AI_PROVIDER:-disabled}
+  SAC_AI_ENDPOINT: ${SAC_AI_ENDPOINT:-}
+  SAC_AI_API_KEY: ${SAC_AI_API_KEY:-}
+  SAC_AI_MODEL: ${SAC_AI_MODEL:-sac-zdr}
+  SAC_AI_ZDR_ENABLED: ${SAC_AI_ZDR_ENABLED:-false}
+  SAC_AI_TIMEOUT_SECONDS: ${SAC_AI_TIMEOUT_SECONDS:-30}
+  SAC_AI_CONFIRM_TOKEN_SECRET: ${SAC_AI_CONFIRM_TOKEN_SECRET:-}
+  SAC_AI_CONFIRM_TOKEN_TTL_SECONDS: ${SAC_AI_CONFIRM_TOKEN_TTL_SECONDS:-600}
+  SAC_AI_MAX_PROPOSALS: ${SAC_AI_MAX_PROPOSALS:-50}
+  SAC_JIRA_BASE_URL: ${SAC_JIRA_BASE_URL:-}
+  SAC_JIRA_EMAIL: ${SAC_JIRA_EMAIL:-}
+  SAC_JIRA_API_TOKEN: ${SAC_JIRA_API_TOKEN:-}
+  SAC_JIRA_PROJECT_KEY: ${SAC_JIRA_PROJECT_KEY:-SAC}
+  SAC_JIRA_WEBHOOK_SECRET: ${SAC_JIRA_WEBHOOK_SECRET:-}
+  SAC_JIRA_WEBHOOK_TENANT_SECRETS: ${SAC_JIRA_WEBHOOK_TENANT_SECRETS:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SAC_DB_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${SAC_DB_SUPERUSER_PASSWORD:-postgres_dev_pwd}
+      POSTGRES_DB: ${SAC_DB_NAME:-sac_tm}
+      SAC_DB_OWNER_PASSWORD: ${SAC_DB_OWNER_PASSWORD:-sac_owner_dev_pwd}
+      SAC_DB_APP_PASSWORD: ${SAC_DB_APP_PASSWORD:-sac_app_dev_pwd}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${SAC_PG_PORT:-55432}:5432"
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build:
+      context: ../backend
+    restart: unless-stopped
+    environment: *backend-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - audit_logs:/var/lib/sac-tm/audit
+    networks:
+      - data
+      - edge
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Air-gapped Draw.io: attached ONLY to the internal network (no egress, no published ports).
+  # The frontend nginx reverse-proxies /drawio/ and injects the strict CSP header.
+  drawio-offline:
+    image: jgraph/drawio:33.0.9
+    restart: unless-stopped
+    environment:
+      DRAWIO_OFFLINE: "1"
+      # jgraph/drawio:33 self-hosted server generates js/PreConfig.js from DRAWIO_CONFIG.
+      # Built-in Kubernetes + Network 2018 + Cisco19 libraries and the local custom
+      # SAC Architecture & DFD library (25 entries, including People / Actor) are loaded 100% offline.
+      DRAWIO_CONFIG: '{"enableWebFonts":false,"enableAi":false,"enableChatGpt":false,"enableAiClipboard":false,"enableRealtime":false,"enableServiceWorker":false,"enableCustomLibraries":false,"enableCustomGitLabUrl":false,"enableExportUrl":false,"enableModernLightbox":false,"defaultTheme":"kennedy","defaultMode":"light","defaultLibraries":"kubernetes;network;cisco19","defaultCustomLibraries":["LSAC%20Architecture%20%26%20DFD"]}'
+    volumes:
+      - ./drawio/PreConfig.js:/usr/local/tomcat/webapps/draw/js/PreConfig.js:ro
+      - ./drawio/PostConfig.js:/usr/local/tomcat/webapps/draw/js/PostConfig.js:ro
+      - ./drawio/sac-threat-modeling.xml:/usr/local/tomcat/webapps/draw/sac-threat-modeling.xml:ro
+    networks:
+      - drawio-internal
+    expose:
+      - "8080"
+
+  frontend:
+    build:
+      context: ../frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - drawio-offline
+    ports:
+      - "${SAC_HTTP_BIND:-127.0.0.1}:${SAC_HTTP_PORT:-18080}:80"
+    networks:
+      - edge
+      - drawio-internal
+
+  # Optional local SSO for development/demo. Production uses the organisation's Keycloak.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm", "--http-port=8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${SAC_KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${SAC_KEYCLOAK_ADMIN_PASSWORD:-admin_dev_pwd}
+      KC_HOSTNAME: ${SAC_KEYCLOAK_PUBLIC_URL:-http://localhost:18081}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    volumes:
+      - ./keycloak-realm.json:/opt/keycloak/data/import/keycloak-realm.json:ro
+    ports:
+      - "127.0.0.1:${SAC_KEYCLOAK_PORT:-18081}:8080"
+    networks:
+      - edge
+    profiles:
+      - sso
+
+networks:
+  edge: {}
+  data:
+    internal: true
+  drawio-internal:
+    internal: true
+
+volumes:
+  pgdata:
+  audit_logs:

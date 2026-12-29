@@ -1,0 +1,15 @@
+ backend/app/adapters/va_auto.py                    |  40 +-
+ backend/app/adapters/va_csv.py                     | 176 ++++++++-
+ backend/app/engines/attack_simulator.py            |  85 +++--
+ backend/app/engines/condition_eval.py              |  84 +++++
+ backend/app/engines/k8s_analyzer.py                | 409 +++++++++++++++++++--
+ backend/app/engines/posture_suite.py               | 110 +++++-
+ backend/app/engines/rule_engine.py                 |  17 +-
+ backend/app/services/architecture_yaml_service.py  |   2 +-
+ frontend/src/components/diagram/TopologyEdge.tsx   |  31 +-
+ frontend/src/components/diagram/TopologyNode.tsx   |   5 +-
+ frontend/src/components/diagram/TopologyView.tsx   | 128 +++++--
+ .../src/components/diagram/VisualTopology.test.tsx |  74 +++-
+ frontend/src/lib/diagram/routing.ts                |  10 +-
+ frontend/src/lib/diagram/themeTokens.ts            |  11 +-
+ 14 files changed, 1060 insertions(+), 122 deletions(-)

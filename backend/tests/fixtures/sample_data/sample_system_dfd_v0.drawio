@@ -1,0 +1,40 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="pilot-dfd-1" name="Payment-Pilot-DFD">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <object label="External User" asset_key="ext-user" id="c-ext">
+          <mxCell style="rounded=0;" vertex="1" parent="1"><mxGeometry x="40" y="120" width="120" height="60" as="geometry"/></mxCell>
+        </object>
+        <object label="Public Ingress" asset_key="ing-public" id="c-ing">
+          <mxCell style="rounded=1;" vertex="1" parent="1"><mxGeometry x="220" y="120" width="120" height="60" as="geometry"/></mxCell>
+        </object>
+        <object label="Auth Service" asset_key="svc-auth" id="c-auth">
+          <mxCell style="rounded=1;" vertex="1" parent="1"><mxGeometry x="420" y="40" width="140" height="60" as="geometry"/></mxCell>
+        </object>
+        <object label="Payment Gateway" asset_key="svc-payment-gw" id="c-pay">
+          <mxCell style="rounded=1;" vertex="1" parent="1"><mxGeometry x="420" y="180" width="140" height="60" as="geometry"/></mxCell>
+        </object>
+        <object label="Worker Recon" asset_key="svc-worker-recon" id="c-w1">
+          <mxCell style="rounded=1;" vertex="1" parent="1"><mxGeometry x="640" y="120" width="140" height="50" as="geometry"/></mxCell>
+        </object>
+        <object label="Worker Notify" asset_key="svc-worker-notify" id="c-w2">
+          <mxCell style="rounded=1;" vertex="1" parent="1"><mxGeometry x="640" y="210" width="140" height="50" as="geometry"/></mxCell>
+        </object>
+        <object label="Core DB" asset_key="db-core" id="c-db">
+          <mxCell style="shape=cylinder3;" vertex="1" parent="1"><mxGeometry x="640" y="300" width="120" height="70" as="geometry"/></mxCell>
+        </object>
+        <object label="Login HTTPS" flow_key="ext-user->svc-auth:https-login" id="e-1">
+          <mxCell edge="1" parent="1" source="c-ext" target="c-auth"><mxGeometry relative="1" as="geometry"/></mxCell>
+        </object>
+        <object label="Webhook HTTPS" flow_key="ext-user->svc-payment-gw:https-webhook" id="e-2">
+          <mxCell edge="1" parent="1" source="c-ext" target="c-pay"><mxGeometry relative="1" as="geometry"/></mxCell>
+        </object>
+        <object label="SQL TLS" flow_key="svc-payment-gw->db-core:postgres-tls" id="e-3">
+          <mxCell edge="1" parent="1" source="c-pay" target="c-db"><mxGeometry relative="1" as="geometry"/></mxCell>
+        </object>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

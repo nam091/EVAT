@@ -1,0 +1,82 @@
+{
+  "generated_at": "2026-12-29T06:56:41Z",
+  "dataset": {
+    "name": "public Batfish Cisco IOS configs + public FortiGate sample + authored LAN/WAN YAML/CSV fixtures",
+    "source_dir": "benchmarks/datasets/network_lan_wan",
+    "dataset_sha256": "a4027633fe4ede3c3e9449194d352fa1ff77be7ca6ab7b536ed93608d85e5500",
+    "source_files_count": 16,
+    "source_files": [
+      "cisco_batfish/as1border1.cfg",
+      "cisco_batfish/as1border2.cfg",
+      "cisco_batfish/as1core1.cfg",
+      "cisco_batfish/as2border1.cfg",
+      "cisco_batfish/as2border2.cfg",
+      "cisco_batfish/as2core1.cfg",
+      "cisco_batfish/as2core2.cfg",
+      "cisco_batfish/as2dept1.cfg",
+      "cisco_batfish/as2dist1.cfg",
+      "cisco_batfish/as2dist2.cfg",
+      "cisco_batfish/as3border1.cfg",
+      "cisco_batfish/as3border2.cfg",
+      "cisco_batfish/as3core1.cfg",
+      "firewall_csv/enterprise_firewall_rules.csv",
+      "fortigate/realistic-sanitized.conf",
+      "network_yaml/enterprise_lan_wan.yaml"
+    ]
+  },
+  "adapter": {
+    "path": "benchmarks/adapters/network_to_bundle.py",
+    "sha256": "2f12ef0b74f0a792390cd520c9f9a7badcc0381ed1a7b407308225bad504fdfa"
+  },
+  "phase8_script": {
+    "path": "benchmarks/scripts/phase8_network_verify.mjs",
+    "sha256": "b35e9958e58f25a421efd8f668dab3024890b32d2a0f0ff1fef303028d8e8747"
+  },
+  "phase8_anti_hardcode_script": {
+    "path": "benchmarks/scripts/phase8_anti_hardcode_scan.py",
+    "sha256": "1527fdbdd955021f67dc283c5f9d981140d0f0365ec8d322bf3d5a117035a39b"
+  },
+  "manifests": {
+    "normal": {
+      "path": "benchmarks/reports/network_lan_wan/manifest.json",
+      "sha256": "87e05c712e142c2f54e5740e9c8d6fea54dadc5b55b8da615b33e8a1c47f2bc8"
+    },
+    "blind": {
+      "path": "benchmarks/reports/network_lan_wan_blind/manifest.json",
+      "sha256": "8cfbe1e8a9244421f13a6d234dafd81bdef938ed478ca45d6d6fe8ed53f2c986"
+    }
+  },
+  "bundles": {
+    "normal": {
+      "enterprise_bundle.zip": {
+        "path": "benchmarks/reports/network_lan_wan/enterprise_bundle.zip",
+        "sha256": "db53ddace81e0bae4db57b971d183c55a540fca5cb562942556f4f203c14c6aa"
+      },
+      "cisco_batfish.zip": {
+        "path": "benchmarks/reports/network_lan_wan/cisco_batfish.zip",
+        "sha256": "0e5403e829b15c1963c637bc05287caf46172a3ea5b173049c5e8896daf2c58f"
+      }
+    },
+    "blind": {
+      "enterprise_bundle.zip": {
+        "path": "benchmarks/reports/network_lan_wan_blind/enterprise_bundle.zip",
+        "sha256": "8c053ad92e3e524f5afbbbef4ac7ae7bc47b06d48377ea87a658fbdfbce5356f"
+      },
+      "cisco_batfish.zip": {
+        "path": "benchmarks/reports/network_lan_wan_blind/cisco_batfish.zip",
+        "sha256": "f614dbd6f8e3485847f41075e282fd65fd4e00a971aaf7e62fa8afaa24333dea"
+      }
+    }
+  },
+  "blind_rename": {
+    "seed": 20261229,
+    "applied": true,
+    "summary": {
+      "ips": 123,
+      "hosts": 36,
+      "rules": 39,
+      "vlans": 3,
+      "acls": 4
+    }
+  }
+}

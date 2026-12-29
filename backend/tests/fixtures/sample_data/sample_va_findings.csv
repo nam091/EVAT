@@ -1,0 +1,9 @@
+cve_id,severity,image_repo,host,vex_status,title
+CVE-2025-1001,High,registry.local/payment-gw:v2.3.1,,AFFECTED,Spring Framework Auth Bypass in Payment GW
+CVE-2025-1099,Critical,registry.local/payment-gw:v2.3.1,,NOT_AFFECTED,Unused XML Parser RCE (Mitigated / Code Path Not Reached)
+CVE-2025-1098,High,registry.local/auth-service:1.4.0,,FIXED,Old JWT Library Bug (Already Patched in Build)
+CVE-2025-2002,Critical,docker.io/istio/proxyv2:1.22.0,,AFFECTED,Envoy HTTP/2 Rapid Reset in Sidecar Proxy
+CVE-2025-3003,High,registry.local/worker-base:py311,,AFFECTED,OpenSSL Buffer Overflow in Shared Worker Base Image
+CVE-2025-4004,Medium,,10.20.30.50,AFFECTED,PostgreSQL Weak Cipher Suite on Core DB
+CVE-2025-9999,High,registry.local/legacy-shadow-svc:1.0,,AFFECTED,Unmapped Legacy Container CVE 1
+CVE-2025-9998,Medium,registry.local/legacy-shadow-svc:1.0,,AFFECTED,Unmapped Legacy Container CVE 2

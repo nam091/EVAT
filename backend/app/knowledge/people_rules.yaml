@@ -1,0 +1,285 @@
+version: 1
+domain: people
+rules:
+- rule_id: PEOPLE-001
+  title: Tài khoản quản trị đặc quyền chưa bật MFA
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CIS:5.4.2
+  - TCVN11930:2017
+  - CVSS:PR:H
+  mitre_tactic: Credential Access
+  mitre_technique: T1078
+  severity: High
+  match:
+    zones:
+    - APP
+    - DATA
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - PRIVILEGED_ADMIN
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_mfa
+      value: false
+  exploit_action_template: Kẻ tấn công chiếm tài khoản quản trị đặc quyền chưa bật
+    MFA để đăng nhập và thực thi thao tác quản trị.
+- rule_id: PEOPLE-002
+  title: Tài khoản vận hành chưa được quản lý PAM/JIT
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CIS:5.4.3
+  - TCVN11930:2017
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1078
+  severity: High
+  match:
+    zones:
+    - APP
+    - DATA
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - OPERATOR
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_pam_jit
+      value: false
+  exploit_action_template: Kẻ tấn công lợi dụng tài khoản vận hành không có PAM/JIT
+    để leo thang quyền vận hành hệ thống.
+- rule_id: PEOPLE-003
+  title: Tài khoản người dùng thường chưa bật MFA
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - OWASP:API2
+  - CIS:5.4.2
+  mitre_tactic: Credential Access
+  mitre_technique: T1078
+  severity: Medium
+  match:
+    zones:
+    - EXTERNAL
+    - APP
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - STANDARD_USER
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_mfa
+      value: false
+  exploit_action_template: Kẻ tấn công dùng thông tin đăng nhập bị lộ của người dùng
+    thường để chiếm phiên và truy cập dữ liệu.
+- rule_id: PEOPLE-004
+  title: Thiết bị quản trị đặc quyền không có EDR
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CIS:10.1
+  - TCVN11930:2017
+  mitre_tactic: Initial Access
+  mitre_technique: T1078
+  severity: High
+  match:
+    zones:
+    - APP
+    - DATA
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - PRIVILEGED_ADMIN
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: endpoint_edr
+      value: false
+  exploit_action_template: Kẻ tấn công chiếm thiết bị quản trị không có EDR rồi dùng
+    phiên hợp lệ để thao tác đặc quyền.
+- rule_id: PEOPLE-005
+  title: Danh tính ẩn danh có thể bị mạo danh từ Internet
+  scope: NODE
+  sources:
+  - MITRE:T1199
+  - OWASP:API2
+  - CAPEC:151
+  mitre_tactic: Initial Access
+  mitre_technique: T1199
+  severity: Medium
+  match:
+    zones:
+    - EXTERNAL
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - ANONYMOUS
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: actor_mode
+      value: COMPROMISED
+  exploit_action_template: Kẻ tấn công ngoài Internet mạo danh danh tính ẩn danh để
+    tiếp cận điểm vào công khai.
+- rule_id: PEOPLE-006
+  title: Thiết bị vận hành không có EDR
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CIS:10.1
+  - CWE-287
+  mitre_tactic: Initial Access
+  mitre_technique: T1078
+  severity: Medium
+  match:
+    zones:
+    - APP
+    - DATA
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - OPERATOR
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: endpoint_edr
+      value: false
+  exploit_action_template: Kẻ tấn công chiếm thiết bị vận hành thiếu EDR để đánh cắp
+    phiên và thực hiện thao tác vận hành.
+- rule_id: PEOPLE-007
+  title: Nội gián đặc quyền lạm dụng quyền quản trị
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CAPEC:122
+  - TCVN11930:2017
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1078
+  severity: Critical
+  match:
+    zones:
+    - APP
+    - DATA
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - PRIVILEGED_ADMIN
+  required_privilege: OPERATOR
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: actor_mode
+      value: MALICIOUS_INSIDER
+  exploit_action_template: Nội gián có quyền quản trị lạm dụng đặc quyền sẵn có để
+    truy cập tài sản trọng yếu.
+- rule_id: PEOPLE-008
+  title: Người dùng bất cẩn làm lộ thông tin xác thực
+  scope: NODE
+  sources:
+  - MITRE:T1566
+  - OWASP:API2
+  - CWE-522
+  mitre_tactic: Initial Access
+  mitre_technique: T1566
+  severity: Medium
+  match:
+    zones:
+    - EXTERNAL
+    - APP
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - STANDARD_USER
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: actor_mode
+      value: NEGLIGENT
+  exploit_action_template: Kẻ tấn công lừa người dùng bất cẩn qua phishing để lấy
+    phiên đăng nhập hợp lệ.
+- rule_id: PEOPLE-009
+  title: Đối tác/Vendor truy cập từ ngoài chưa đủ kiểm soát định danh
+  scope: NODE
+  sources:
+  - MITRE:T1199
+  - CIS:5.4.2
+  - TCVN11930:2017
+  mitre_tactic: Initial Access
+  mitre_technique: T1199
+  severity: High
+  match:
+    zones:
+    - EXTERNAL
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - OPERATOR
+  required_privilege: ANONYMOUS
+  granted_privilege: OPERATOR
+  default_condition:
+    op: OR
+    children:
+    - type: exposure_flag
+      flag: has_mfa
+      value: false
+    - type: exposure_flag
+      flag: has_pam_jit
+      value: false
+  exploit_action_template: Kẻ tấn công lợi dụng tài khoản đối tác thiếu MFA hoặc PAM
+    để xâm nhập từ bên ngoài.
+- rule_id: PEOPLE-010
+  title: Quản trị dữ liệu thiếu PAM và EDR
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CIS:5.4.3
+  - CIS:10.1
+  - CVSS:PR:H
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1078
+  severity: Critical
+  match:
+    zones:
+    - DATA
+    component_types:
+    - people_actor
+    privilege_tiers:
+    - PRIVILEGED_ADMIN
+  required_privilege: OPERATOR
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_pam_jit
+      value: false
+    - type: exposure_flag
+      flag: endpoint_edr
+      value: false
+  exploit_action_template: Kẻ tấn công chiếm tài khoản quản trị dữ liệu thiếu PAM/EDR
+    để đọc hoặc sửa dữ liệu trọng yếu.

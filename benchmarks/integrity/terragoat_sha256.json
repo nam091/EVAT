@@ -1,0 +1,98 @@
+{
+  "generated_at": "2026-12-29T06:56:41Z",
+  "dataset": {
+    "name": "bridgecrewio/terragoat",
+    "source_dir": "benchmarks/datasets/terragoat",
+    "dataset_sha256": "d2042ce7a9e1458dfb9afa09a57ebae79e33f028140895020554282d3ae42900",
+    "source_files_count": 38,
+    "source_files": [
+      "aws/consts.tf",
+      "aws/db-app.tf",
+      "aws/ec2.tf",
+      "aws/ecr.tf",
+      "aws/eks.tf",
+      "aws/elb.tf",
+      "aws/es.tf",
+      "aws/iam.tf",
+      "aws/kms.tf",
+      "aws/lambda.tf",
+      "aws/neptune.tf",
+      "aws/providers.tf",
+      "aws/rds.tf",
+      "aws/s3.tf",
+      "azure/aks.tf",
+      "azure/app_service.tf",
+      "azure/application_gateway.tf",
+      "azure/instance.tf",
+      "azure/key_vault.tf",
+      "azure/logging.tf",
+      "azure/mssql.tf",
+      "azure/networking.tf",
+      "azure/policies.tf",
+      "azure/provider.tf",
+      "azure/random.tf",
+      "azure/resource_group.tf",
+      "azure/roles.tf",
+      "azure/security_center.tf",
+      "azure/sql.tf",
+      "azure/storage.tf",
+      "azure/variables.tf",
+      "gcp/big_data.tf",
+      "gcp/gcs.tf",
+      "gcp/gke.tf",
+      "gcp/instances.tf",
+      "gcp/networks.tf",
+      "gcp/provider.tf",
+      "gcp/variables.tf"
+    ]
+  },
+  "adapter": {
+    "path": "benchmarks/adapters/terragoat_to_tfjson.py",
+    "sha256": "c07bbb179fae13ff11a8a6828953be883e087c78897b9c69fb9c8ba992e06b85"
+  },
+  "phase7_script": {
+    "path": "benchmarks/scripts/phase7_cloud_verify.mjs",
+    "sha256": "261545917b91c210f90a99863f405d2ad9fddf311ef9c0d8b1ea79c17c704090"
+  },
+  "phase7_anti_hardcode_script": {
+    "path": "benchmarks/scripts/phase7_anti_hardcode_scan.py",
+    "sha256": "5e7855e0bfca514c365516e5b7706fb8f99ddf00e14e3b39393c6356d2fe1a06"
+  },
+  "manifests": {
+    "normal": {
+      "path": "benchmarks/reports/terragoat_tfjson/manifest.json",
+      "sha256": "38a4329f4e8a4867bd6c051f05d9a0852728fc03ce27b8938ddf3d4dacef934b"
+    },
+    "blind": {
+      "path": "benchmarks/reports/terragoat_tfjson_blind/manifest.json",
+      "sha256": "31ffbf3448821121a533653a4711d699b11a99d93e20abdef652ed24803e299b"
+    }
+  },
+  "tfjson": {
+    "normal": {
+      "terragoat_plan.json": {
+        "path": "benchmarks/reports/terragoat_tfjson/terragoat_plan.json",
+        "sha256": "09bbb31a2b8a59f95da86e0f76935b22e0a332daf17ca961fb93dbe8843c2431"
+      },
+      "terragoat_state.json": {
+        "path": "benchmarks/reports/terragoat_tfjson/terragoat_state.json",
+        "sha256": "c4aec28c89b3a50f42321770e5058c9f9c3d9b9966219438b6ead7129f1841e3"
+      }
+    },
+    "blind": {
+      "terragoat_plan.json": {
+        "path": "benchmarks/reports/terragoat_tfjson_blind/terragoat_plan.json",
+        "sha256": "4327e209ddb504a411ee887b0f0b3d838a2c80af1724078883fbd5ddba116cf6"
+      },
+      "terragoat_state.json": {
+        "path": "benchmarks/reports/terragoat_tfjson_blind/terragoat_state.json",
+        "sha256": "8c2890a80783516bbc08c0170762b97fb277fdbe8ea0cbe495d247285599569c"
+      }
+    }
+  },
+  "blind_rename": {
+    "seed": 20261229,
+    "applied": true,
+    "renamed_identifiers_count": 59
+  }
+}

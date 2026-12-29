@@ -1,0 +1,264 @@
+version: 1
+domain: data_identity
+rules:
+- rule_id: DATA-001
+  title: Cơ sở dữ liệu công khai từ Internet
+  scope: NODE
+  sources:
+  - MITRE:T1190
+  - OWASP:API1
+  - TCVN11930:2017
+  - CVSS:AV:N
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: Critical
+  match:
+    zones:
+    - DATA
+    component_types:
+    - database
+    - storage_nas
+  required_privilege: ANONYMOUS
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: is_public_ingress
+      value: true
+  exploit_action_template: Kẻ tấn công truy cập trực tiếp cơ sở dữ liệu công khai
+    để đọc hoặc sửa dữ liệu.
+- rule_id: DATA-002
+  title: Cơ sở dữ liệu thiếu NetworkPolicy Egress
+  scope: NODE
+  sources:
+  - MITRE:T1021
+  - CIS:5.3.2
+  - CWE-284
+  mitre_tactic: Lateral Movement
+  mitre_technique: T1021
+  severity: High
+  match:
+    zones:
+    - DATA
+    component_types:
+    - database
+    - storage_nas
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_network_policy_egress
+      value: false
+  exploit_action_template: Kẻ tấn công từ database di chuyển sang hệ thống khác do
+    thiếu egress policy.
+- rule_id: DATA-003
+  title: Storage/NAS thiếu NetworkPolicy Ingress
+  scope: NODE
+  sources:
+  - MITRE:T1530
+  - CIS:5.3.2
+  - TCVN11930:2017
+  mitre_tactic: Collection
+  mitre_technique: T1530
+  severity: High
+  match:
+    zones:
+    - DATA
+    component_types:
+    - storage_nas
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_network_policy_ingress
+      value: false
+  exploit_action_template: Kẻ tấn công truy cập storage/NAS từ vùng không kiểm soát
+    để thu thập dữ liệu.
+- rule_id: DATA-004
+  title: Vault/KMS chưa bật MFA
+  scope: NODE
+  sources:
+  - MITRE:T1552
+  - CIS:5.4.2
+  - TCVN11930:2017
+  mitre_tactic: Credential Access
+  mitre_technique: T1552
+  severity: Critical
+  match:
+    zones:
+    - DATA
+    component_types:
+    - vault_kms
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_mfa
+      value: false
+  exploit_action_template: Kẻ tấn công chiếm tài khoản Vault/KMS không MFA để giải
+    mã bí mật.
+- rule_id: DATA-005
+  title: Identity/SSO chưa bật MFA
+  scope: NODE
+  sources:
+  - MITRE:T1558
+  - OWASP:API2
+  - CIS:5.4.2
+  mitre_tactic: Credential Access
+  mitre_technique: T1558
+  severity: Critical
+  match:
+    zones:
+    - DATA
+    - APP
+    component_types:
+    - identity_sso
+  required_privilege: ANONYMOUS
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_mfa
+      value: false
+  exploit_action_template: Kẻ tấn công lợi dụng SSO không MFA để chiếm danh tính trung
+    tâm.
+- rule_id: DATA-006
+  title: Identity/SSO thiếu PAM/JIT
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CIS:5.4.3
+  - TCVN11930:2017
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1078
+  severity: High
+  match:
+    zones:
+    - DATA
+    - APP
+    component_types:
+    - identity_sso
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_pam_jit
+      value: false
+  exploit_action_template: Kẻ tấn công lợi dụng tài khoản SSO không PAM/JIT để leo
+    thang đặc quyền.
+- rule_id: DATA-007
+  title: Cơ sở dữ liệu chạy root/privileged
+  scope: NODE
+  sources:
+  - MITRE:T1611
+  - CIS:5.2.1
+  - CWE-250
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1611
+  severity: High
+  match:
+    zones:
+    - DATA
+    component_types:
+    - database
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: runs_as_root_or_privileged
+      value: true
+  exploit_action_template: Kẻ tấn công khai thác database chạy root để chiếm host
+    dữ liệu.
+- rule_id: DATA-008
+  title: Cache chứa bí mật trong biến môi trường
+  scope: NODE
+  sources:
+  - MITRE:T1552
+  - OWASP:API8
+  - CWE-798
+  mitre_tactic: Credential Access
+  mitre_technique: T1552
+  severity: Medium
+  match:
+    zones:
+    - DATA
+    component_types:
+    - cache
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_sensitive_plaintext_env
+      value: true
+  exploit_action_template: Kẻ tấn công đọc biến môi trường cache để lấy token/secret.
+- rule_id: DATA-009
+  title: SIEM/Logging thiếu EDR
+  scope: NODE
+  sources:
+  - MITRE:T1562
+  - CIS:10.1
+  - TCVN11930:2017
+  mitre_tactic: Defense Evasion
+  mitre_technique: T1562
+  severity: Medium
+  match:
+    zones:
+    - DATA
+    - APP
+    component_types:
+    - siem_logging
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: endpoint_edr
+      value: false
+  exploit_action_template: Kẻ tấn công vô hiệu hóa hoặc lách giám sát do thiếu EDR
+    trên hệ thống log.
+- rule_id: DATA-010
+  title: Cơ sở dữ liệu có CVE Critical/High đang mở
+  scope: NODE
+  sources:
+  - MITRE:T1190
+  - CWE-89
+  - CVSS:AV:N/AC:L
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: Critical
+  match:
+    zones:
+    - DATA
+    component_types:
+    - database
+    - storage_nas
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: finding_match
+      jira_tag: VA-CVE
+      severities:
+      - Critical
+      - High
+      statuses:
+      - OPEN
+      - IN_PROGRESS
+  exploit_action_template: Kẻ tấn công khai thác CVE Critical/High trên database để
+    chiếm dữ liệu.

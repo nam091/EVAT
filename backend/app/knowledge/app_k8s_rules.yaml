@@ -1,0 +1,281 @@
+version: 1
+domain: app_k8s
+rules:
+- rule_id: APP-001
+  title: Workload K8s chạy root/privileged
+  scope: NODE
+  sources:
+  - MITRE:T1611
+  - CIS:5.2.1
+  - CWE-250
+  - CVSS:PR:L
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1611
+  severity: High
+  match:
+    zones:
+    - APP
+    component_types:
+    - k8s_workload
+    - service_api
+    - web_app
+    - sidecar_worker
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: runs_as_root_or_privileged
+      value: true
+  exploit_action_template: Kẻ tấn công khai thác container chạy root/privileged để
+    leo thang ra node.
+- rule_id: APP-002
+  title: Workload mount hostPath
+  scope: NODE
+  sources:
+  - MITRE:T1611
+  - CIS:5.2.4
+  - CWE-250
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1611
+  severity: High
+  match:
+    zones:
+    - APP
+    component_types:
+    - k8s_workload
+    - service_api
+    - sidecar_worker
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: mounts_host_path
+      value: true
+  exploit_action_template: Kẻ tấn công lợi dụng hostPath để đọc/ghi filesystem node
+    và chiếm quyền host.
+- rule_id: APP-003
+  title: Workload có Cloud IAM role rộng
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CIS:5.1.3
+  - TCVN11930:2017
+  mitre_tactic: Privilege Escalation
+  mitre_technique: T1078
+  severity: Medium
+  match:
+    zones:
+    - APP
+    component_types:
+    - k8s_workload
+    - service_api
+    - vm_host
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_cloud_iam_role
+      value: true
+  exploit_action_template: Kẻ tấn công lợi dụng Cloud IAM role gắn với workload để
+    truy cập tài nguyên cloud.
+- rule_id: APP-004
+  title: Biến môi trường chứa bí mật dạng plaintext
+  scope: NODE
+  sources:
+  - MITRE:T1552
+  - OWASP:API8
+  - CWE-798
+  mitre_tactic: Credential Access
+  mitre_technique: T1552
+  severity: High
+  match:
+    zones:
+    - APP
+    component_types:
+    - k8s_workload
+    - service_api
+    - web_app
+    - sidecar_worker
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_sensitive_plaintext_env
+      value: true
+  exploit_action_template: Kẻ tấn công đọc biến môi trường plaintext để lấy secret
+    và mạo danh dịch vụ.
+- rule_id: APP-005
+  title: Tham số CLI chứa bí mật
+  scope: NODE
+  sources:
+  - MITRE:T1552
+  - CWE-214
+  - TCVN11930:2017
+  mitre_tactic: Credential Access
+  mitre_technique: T1552
+  severity: Medium
+  match:
+    zones:
+    - APP
+    component_types:
+    - k8s_workload
+    - service_api
+    - vm_host
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_sensitive_cli_arg
+      value: true
+  exploit_action_template: Kẻ tấn công đọc command line để lấy bí mật truyền qua tham
+    số.
+- rule_id: APP-006
+  title: Workload thiếu NetworkPolicy Ingress
+  scope: NODE
+  sources:
+  - MITRE:T1021
+  - CIS:5.3.2
+  - CWE-284
+  mitre_tactic: Lateral Movement
+  mitre_technique: T1021
+  severity: Medium
+  match:
+    zones:
+    - APP
+    component_types:
+    - k8s_workload
+    - service_api
+    - web_app
+    - sidecar_worker
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_network_policy_ingress
+      value: false
+  exploit_action_template: Kẻ tấn công từ vùng khác truy cập workload do thiếu NetworkPolicy
+    Ingress.
+- rule_id: APP-007
+  title: Workload thiếu NetworkPolicy Egress
+  scope: NODE
+  sources:
+  - MITRE:T1021
+  - CIS:5.3.2
+  - TCVN11930:2017
+  mitre_tactic: Lateral Movement
+  mitre_technique: T1021
+  severity: Medium
+  match:
+    zones:
+    - APP
+    component_types:
+    - k8s_workload
+    - service_api
+    - sidecar_worker
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_network_policy_egress
+      value: false
+  exploit_action_template: Kẻ tấn công lợi dụng egress mở để kết nối tới DATA hoặc
+    C2.
+- rule_id: APP-008
+  title: NetworkPolicy quá rộng trong APP
+  scope: NODE
+  sources:
+  - MITRE:T1021
+  - CIS:5.3.2
+  - CAPEC:122
+  mitre_tactic: Lateral Movement
+  mitre_technique: T1021
+  severity: High
+  match:
+    zones:
+    - APP
+    component_types:
+    - k8s_workload
+    - service_api
+    - web_app
+    - sidecar_worker
+  required_privilege: STANDARD_USER
+  granted_privilege: PRIVILEGED_ADMIN
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: has_overly_permissive_netpol
+      value: true
+  exploit_action_template: Kẻ tấn công lợi dụng NetworkPolicy mở hoàn toàn để di chuyển
+    ngang toàn cụm.
+- rule_id: APP-009
+  title: API công khai chưa có WAF chặn
+  scope: NODE
+  sources:
+  - MITRE:T1190
+  - OWASP:API1
+  - OWASP:API5
+  - CVSS:AV:N
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: High
+  match:
+    zones:
+    - APP
+    component_types:
+    - service_api
+    - web_app
+    - k8s_workload
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: is_public_ingress
+      value: true
+    - type: control
+      control: waf_blocking
+      value: false
+  exploit_action_template: Kẻ tấn công gọi trực tiếp API công khai chưa có WAF để
+    khai thác BOLA/BFLA.
+- rule_id: APP-010
+  title: Sidecar/Worker thiếu EDR
+  scope: NODE
+  sources:
+  - MITRE:T1078
+  - CIS:10.1
+  - CWE-287
+  mitre_tactic: Initial Access
+  mitre_technique: T1078
+  severity: Medium
+  match:
+    zones:
+    - APP
+    component_types:
+    - sidecar_worker
+    - vm_host
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: exposure_flag
+      flag: endpoint_edr
+      value: false
+  exploit_action_template: Kẻ tấn công chiếm sidecar/worker thiếu EDR để mở rộng quyền
+    trong cụm.

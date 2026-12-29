@@ -1,0 +1,207 @@
+{
+  "realm": "sac-tm",
+  "enabled": true,
+  "displayName": "SAC Threat Modeling & VA Platform",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "roles": {
+    "realm": [
+      {
+        "name": "PLATFORM_ADMIN",
+        "description": "Infrastructure / SSO / health only; zero project data rows (blocked by RLS)"
+      },
+      {
+        "name": "VA_LEAD",
+        "description": "All projects in tenant: full technical rights, sole approver for Risk Acceptance + snapshots, project policy, members, audit log"
+      },
+      {
+        "name": "VA_ENGINEER",
+        "description": "Assigned projects: full technical authoring/analysis/verification/closing/exports/AI review; Maker-Checker forbidden on ACCEPT, snapshots, policy, members, audit"
+      },
+      {
+        "name": "DEV_INFRA",
+        "description": "Assigned projects only: view DFD, answer co-modeling Q&A, move findings up to READY_FOR_RETEST; no notes/evidence/AI/CLOSED"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "sac-tm-backend",
+      "name": "SAC TM Backend (token audience)",
+      "enabled": true,
+      "bearerOnly": true,
+      "protocol": "openid-connect"
+    },
+    {
+      "clientId": "sac-tm-frontend",
+      "name": "SAC TM Frontend SPA",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocol": "openid-connect",
+      "redirectUris": [
+        "http://localhost:18080/*",
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:18080",
+        "http://localhost:5173"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-sac-tm-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "sac-tm-backend",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "tenant-id-claim",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "tenant_id",
+            "claim.name": "tenant_id",
+            "jsonType.label": "String",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "project-ids-claim",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "project_ids",
+            "claim.name": "project_ids",
+            "jsonType.label": "JSON",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "va-lead",
+      "enabled": true,
+      "email": "va-lead@example.local",
+      "firstName": "VA",
+      "lastName": "Lead",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Demo@12345",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "VA_LEAD"
+      ],
+      "attributes": {
+        "tenant_id": [
+          "tenant-demo"
+        ],
+        "project_ids": [
+          "[]"
+        ]
+      }
+    },
+    {
+      "username": "va-engineer",
+      "enabled": true,
+      "email": "va-engineer@example.local",
+      "firstName": "VA",
+      "lastName": "Engineer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Demo@12345",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "VA_ENGINEER"
+      ],
+      "attributes": {
+        "tenant_id": [
+          "tenant-demo"
+        ],
+        "project_ids": [
+          "[\"11111111-1111-4111-8111-111111111111\"]"
+        ]
+      }
+    },
+    {
+      "username": "dev-infra",
+      "enabled": true,
+      "email": "dev-infra@example.local",
+      "firstName": "Dev",
+      "lastName": "Infra Lead",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Demo@12345",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "DEV_INFRA"
+      ],
+      "attributes": {
+        "tenant_id": [
+          "tenant-demo"
+        ],
+        "project_ids": [
+          "[\"11111111-1111-4111-8111-111111111111\"]"
+        ]
+      }
+    },
+    {
+      "username": "sac-admin",
+      "enabled": true,
+      "email": "sac-admin@example.local",
+      "firstName": "Platform",
+      "lastName": "Admin",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Demo@12345",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "PLATFORM_ADMIN"
+      ],
+      "attributes": {
+        "tenant_id": [
+          "tenant-demo"
+        ],
+        "project_ids": [
+          "[]"
+        ]
+      }
+    }
+  ]
+}

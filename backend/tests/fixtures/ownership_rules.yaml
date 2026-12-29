@@ -1,0 +1,19 @@
+# Ownership Splitter Rules (App vs Infra Sidecar vs Shared Base Image)
+infra_sidecar_owner: "Platform-Infra"
+shared_base_owner: "Platform-BaseImage"
+
+sidecar_container_names:
+  - "istio-proxy"
+  - "envoy"
+  - "fluent-bit"
+  - "otel-collector"
+  - "vault-agent"
+
+sidecar_images:
+  - "docker.io/istio/proxyv2"
+  - "envoyproxy/envoy"
+  - "fluent/fluent-bit"
+  - "hashicorp/vault"
+
+shared_base_images:
+  - "registry.local/worker-base"

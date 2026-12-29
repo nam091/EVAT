@@ -1,0 +1,56 @@
+# Canonical Asset Registry (Phase 0)
+# asset_key MUST match ^[a-z0-9-]+$
+assets:
+  - asset_key: "ext-user"
+    owner_team: "External"
+    zone: "INTERNET"
+    description: "End-user / Partner calling public API & Webhook"
+    selectors: {}
+
+  - asset_key: "ing-public"
+    owner_team: "Platform-Infra"
+    zone: "DMZ"
+    description: "Public NGINX Ingress Controller"
+    selectors:
+      fqdns: ["pay.example.local"]
+
+  - asset_key: "svc-auth"
+    owner_team: "Team-Identity"
+    zone: "APP"
+    description: "Public Login / OAuth2 Token Service"
+    selectors:
+      k8s_workload: "auth-service"
+      k8s_service: "auth-svc"
+      image_repos: ["registry.local/auth-service"]
+
+  - asset_key: "svc-payment-gw"
+    owner_team: "Team-Payment"
+    zone: "APP"
+    description: "Core Payment Gateway & Partner Webhook Receiver"
+    selectors:
+      k8s_workload: "payment-gw"
+      k8s_service: "payment-gw-svc"
+      image_repos: ["registry.local/payment-gw"]
+
+  - asset_key: "svc-worker-recon"
+    owner_team: "Team-Payment"
+    zone: "APP"
+    description: "Reconciliation Worker (uses shared worker-base)"
+    selectors:
+      k8s_workload: "worker-recon"
+      image_repos: ["registry.local/worker-base"]
+
+  - asset_key: "svc-worker-notify"
+    owner_team: "Team-Notify"
+    zone: "APP"
+    description: "Notification Worker (uses shared worker-base)"
+    selectors:
+      k8s_workload: "worker-notify"
+      image_repos: ["registry.local/worker-base"]
+
+  - asset_key: "db-core"
+    owner_team: "DBA-Core"
+    zone: "DATA"
+    description: "Core Payment PostgreSQL Database"
+    selectors:
+      ips: ["10.20.30.50"]

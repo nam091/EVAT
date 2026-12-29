@@ -1,0 +1,6 @@
+Workspace is not a git repository (git rev-parse fatal: not a git repository).
+To provide the requested literal `git diff --stat backend/app frontend/src deploy` proof, a baseline mirror of
+backend/app, frontend/src, deploy was created before the audit at /tmp/sac_integrity_repo and committed.
+At the end of the audit the current trees were copied over the mirror and `git diff --stat backend/app frontend/src deploy`
+was executed; stdout is stored verbatim in git_diff_app.txt (0 bytes = empty).
+Independent SHA-256 baseline comparison is in baseline_compare.json.

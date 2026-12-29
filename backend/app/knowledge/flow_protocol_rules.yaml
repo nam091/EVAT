@@ -1,0 +1,308 @@
+version: 1
+domain: flow_protocol
+rules:
+- rule_id: FLOW-001
+  title: Luồng cắt ranh giới tin cậy không xác thực
+  scope: FLOW
+  sources:
+  - MITRE:T1021
+  - OWASP:API2
+  - TCVN11930:2017
+  - CVSS:AV:N
+  mitre_tactic: Lateral Movement
+  mitre_technique: T1021
+  severity: High
+  match:
+    cross_trust_boundary: true
+    auth_modes:
+    - NONE
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: auth_mode
+      op: eq
+      value: NONE
+    - type: flow_attr
+      field: crosses_trust_boundary
+      op: eq
+      value: true
+  exploit_action_template: Kẻ tấn công đi qua luồng cắt ranh giới không xác thực để
+    vào vùng tin cậy.
+- rule_id: FLOW-002
+  title: Dữ liệu nhạy cảm dùng API key đơn thuần
+  scope: FLOW
+  sources:
+  - MITRE:T1552
+  - OWASP:API2
+  - CWE-522
+  mitre_tactic: Credential Access
+  mitre_technique: T1552
+  severity: High
+  match:
+    auth_modes:
+    - API_KEY
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: auth_mode
+      op: eq
+      value: API_KEY
+    - type: flow_attr
+      field: data_class
+      op: contains_any
+      value:
+      - PII
+      - FINANCIAL_TX
+      - AUTH_TOKEN
+  exploit_action_template: Kẻ tấn công đánh cắp API key để đọc dữ liệu nhạy cảm trên
+    luồng.
+- rule_id: FLOW-003
+  title: 'BOLA/IDOR: có object ID nhưng chưa xác minh object-level authz'
+  scope: FLOW
+  sources:
+  - MITRE:T1190
+  - OWASP:API1
+  - CWE-639
+  - CAPEC:122
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: High
+  match:
+    auth_modes:
+    - JWT
+    - OAUTH2
+    - API_KEY
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: has_object_id_param
+      op: eq
+      value: true
+    - type: flow_attr
+      field: object_level_authz_verified
+      op: eq
+      value: VERIFIED_FALSE
+  exploit_action_template: Kẻ tấn công đổi object ID để truy cập dữ liệu của tenant/người
+    dùng khác (BOLA/IDOR).
+- rule_id: FLOW-004
+  title: Giao dịch tiền/quyền không che mờ log kiểm toán
+  scope: FLOW
+  sources:
+  - MITRE:T1562
+  - OWASP:API8
+  - TCVN11930:2017
+  mitre_tactic: Defense Evasion
+  mitre_technique: T1562
+  severity: Medium
+  match:
+    auth_modes:
+    - JWT
+    - OAUTH2
+    - MTLS
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: sensitive_logging_masked
+      op: eq
+      value: VERIFIED_FALSE
+    - type: flow_attr
+      field: op_type
+      op: in
+      value:
+      - MONEY_MUTATION
+      - PRIVILEGE_CHANGE
+  exploit_action_template: Kẻ tấn công thực hiện giao dịch tiền/quyền khi log chưa
+    che mờ để che dấu vết.
+- rule_id: FLOW-005
+  title: Giao dịch tiền không có idempotency
+  scope: FLOW
+  sources:
+  - MITRE:T1499
+  - OWASP:API6
+  - CWE-841
+  mitre_tactic: Impact
+  mitre_technique: T1499
+  severity: High
+  match:
+    auth_modes:
+    - JWT
+    - OAUTH2
+    - API_KEY
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: idempotency_implemented
+      op: eq
+      value: VERIFIED_FALSE
+    - type: flow_attr
+      field: op_type
+      op: eq
+      value: MONEY_MUTATION
+  exploit_action_template: Kẻ tấn công phát lại request giao dịch tiền không idempotent
+    để tạo giao dịch trùng.
+- rule_id: FLOW-006
+  title: Public auth endpoint thiếu rate limit/lockout
+  scope: FLOW
+  sources:
+  - MITRE:T1110
+  - OWASP:API2
+  - CWE-307
+  mitre_tactic: Credential Access
+  mitre_technique: T1110
+  severity: High
+  match:
+    auth_modes:
+    - PUBLIC_AUTH_ENDPOINT
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: rate_limit_and_lockout_verified
+      op: eq
+      value: VERIFIED_FALSE
+    - type: flow_attr
+      field: auth_mode
+      op: eq
+      value: PUBLIC_AUTH_ENDPOINT
+  exploit_action_template: Kẻ tấn công brute-force endpoint đăng nhập công khai thiếu
+    rate limit/lockout.
+- rule_id: FLOW-007
+  title: Webhook chưa xác minh HMAC/replay
+  scope: FLOW
+  sources:
+  - MITRE:T1190
+  - OWASP:API2
+  - CWE-345
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: High
+  match:
+    auth_modes:
+    - WEBHOOK_SIGNATURE
+    - NONE
+  required_privilege: ANONYMOUS
+  granted_privilege: STANDARD_USER
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: webhook_hmac_and_replay_verified
+      op: eq
+      value: VERIFIED_FALSE
+    - type: flow_attr
+      field: crosses_trust_boundary
+      op: eq
+      value: true
+  exploit_action_template: Kẻ tấn công gửi webhook giả mạo do thiếu xác minh HMAC/replay.
+- rule_id: FLOW-008
+  title: Token xác thực truyền qua luồng không xác thực
+  scope: FLOW
+  sources:
+  - MITRE:T1552
+  - OWASP:API2
+  - CWE-319
+  mitre_tactic: Credential Access
+  mitre_technique: T1552
+  severity: High
+  match:
+    auth_modes:
+    - NONE
+  required_privilege: ANONYMOUS
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: auth_mode
+      op: eq
+      value: NONE
+    - type: flow_attr
+      field: data_class
+      op: contains_any
+      value:
+      - AUTH_TOKEN
+  exploit_action_template: Kẻ tấn công chặn token xác thực trên luồng không được bảo
+    vệ.
+- rule_id: FLOW-009
+  title: Luồng tin cậy có CVE Critical/High đang mở
+  scope: FLOW
+  sources:
+  - MITRE:T1190
+  - CWE-89
+  - CVSS:AV:N/AC:L
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: Critical
+  match:
+    cross_trust_boundary: true
+  required_privilege: STANDARD_USER
+  granted_privilege: OPERATOR
+  default_condition:
+    op: AND
+    children:
+    - type: flow_attr
+      field: crosses_trust_boundary
+      op: eq
+      value: true
+    - type: finding_match
+      jira_tag: VA-CVE
+      severities:
+      - Critical
+      - High
+  exploit_action_template: Kẻ tấn công khai thác CVE Critical/High trên luồng cắt
+    ranh giới tin cậy.
+- rule_id: FLOW-010
+  title: Luồng thiếu xác thực hoặc BOLA chưa xác minh
+  scope: FLOW
+  sources:
+  - MITRE:T1190
+  - OWASP:API1
+  - OWASP:API2
+  - CAPEC:122
+  mitre_tactic: Initial Access
+  mitre_technique: T1190
+  severity: High
+  match:
+    auth_modes:
+    - NONE
+    - JWT
+    - OAUTH2
+    - API_KEY
+  required_privilege: ANONYMOUS
+  granted_privilege: OPERATOR
+  default_condition:
+    op: OR
+    children:
+    - type: flow_attr
+      field: auth_mode
+      op: eq
+      value: NONE
+    - op: AND
+      children:
+      - type: flow_attr
+        field: has_object_id_param
+        op: eq
+        value: true
+      - type: flow_attr
+        field: object_level_authz_verified
+        op: eq
+        value: VERIFIED_FALSE
+  exploit_action_template: Kẻ tấn công lợi dụng luồng không xác thực hoặc BOLA chưa
+    xác minh để truy cập trái phép.

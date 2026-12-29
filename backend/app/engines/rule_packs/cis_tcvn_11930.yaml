@@ -1,0 +1,91 @@
+# Configurable deterministic rule pack: TCVN 11930:2017 (ISO/IEC 27001:2013 Annex A) + CIS Kubernetes Benchmark.
+# Evaluated by app/engines/rule_engine.py with the same 3-state mechanism as R1-R8:
+#   UNKNOWN -> Co-modeling question (no Jira ticket)
+#   VERIFIED_FALSE -> TM-Design finding
+#   VERIFIED_TRUE -> passed control with verification source
+version: 1
+packs:
+  - pack_id: TCVN11930-2017
+    name: "TCVN 11930:2017 - Hệ thống quản lý an toàn thông tin"
+    rules:
+      - id: TCVN-A.9.2.1
+        title: "Thay đổi đặc quyền không dùng xác thực định danh mạnh (JWT/OAuth2/MTLS)"
+        severity: Critical
+        scope: flow
+        owner_type: APP
+        when:
+          all:
+            - {field: op_type, op: eq, value: PRIVILEGE_CHANGE}
+            - {field: auth_mode, op: not_in, value: [JWT, OAUTH2, MTLS]}
+        recommendation: "Bắt buộc xác thực định danh mạnh (JWT/OAuth2 + MFA hoặc MTLS) cho mọi luồng thay đổi đặc quyền và ghi vết kiểm toán."
+      - id: TCVN-A.9.4.1
+        title: "Luồng nội bộ cắt vùng tin cậy nhưng không có cơ chế xác thực"
+        severity: High
+        scope: flow
+        owner_type: APP
+        when:
+          all:
+            - {field: crosses_trust_boundary, op: eq, value: true}
+            - {field: auth_mode, op: eq, value: NONE}
+            - {field: is_public, op: eq, value: false}
+        recommendation: "Áp dụng xác thực dịch vụ (mTLS/JWT) cho luồng nội bộ cắt ranh giới tin cậy; không tin cậy mạng nội bộ mặc định."
+      - id: TCVN-A.10.1.1
+        title: "Dữ liệu nhạy cảm truyền qua kênh không được bảo vệ hoặc chỉ dùng API key"
+        severity: High
+        scope: flow
+        owner_type: APP
+        when:
+          all:
+            - {field: data_class, op: contains_any, value: [PII, AUTH_TOKEN, FINANCIAL_TX]}
+            - {field: auth_mode, op: in, value: [NONE, API_KEY]}
+        recommendation: "Mã hóa đường truyền (TLS/mTLS) và dùng xác thực mạnh cho luồng dữ liệu nhạy cảm; API key đơn thuần không đủ cho dữ liệu PII/tài chính."
+      - id: TCVN-A.12.4.1
+        title: "Giao dịch tiền/quyền không được che mờ nhật ký kiểm toán"
+        severity: Medium
+        scope: flow
+        owner_type: APP
+        verification_field: sensitive_logging_masked
+        question: "Luồng '{flow_key}' thực hiện thao tác tiền/quyền: nhật ký kiểm toán đã che mờ token/PII và lưu vết đầy đủ chưa?"
+        when:
+          all:
+            - {field: op_type, op: in, value: [MONEY_MUTATION, PRIVILEGE_CHANGE]}
+        recommendation: "Bật audit log bất biến cho thao tác tiền/quyền, che mờ token/PII trước khi ghi log."
+  - pack_id: CIS-K8S
+    name: "CIS Kubernetes Benchmark - Hardening workload"
+    rules:
+      - id: CIS-K8S-5.2.1
+        title: "Container chạy quyền root hoặc privileged"
+        severity: High
+        scope: workload
+        owner_type: INFRA_SIDECAR
+        when:
+          all:
+            - {field: exposure_flags.runs_as_root_or_privileged, op: eq, value: true}
+        recommendation: "Đặt securityContext.runAsNonRoot=true, runAsUser khác 0 và bỏ privileged: true."
+      - id: CIS-K8S-5.2.4
+        title: "Workload mount hostPath từ node"
+        severity: High
+        scope: workload
+        owner_type: INFRA_SIDECAR
+        when:
+          all:
+            - {field: exposure_flags.mounts_host_path, op: eq, value: true}
+        recommendation: "Loại bỏ hostPath; dùng volume/CSI tối thiểu quyền hoặc emptyDir khi có thể."
+      - id: CIS-K8S-5.1.3
+        title: "Workload được gán Cloud IAM role"
+        severity: Medium
+        scope: workload
+        owner_type: INFRA_SIDECAR
+        when:
+          all:
+            - {field: exposure_flags.has_cloud_iam_role, op: eq, value: true}
+        recommendation: "Rà soát Cloud IAM role gắn với ServiceAccount; dùng IRSA/Workload Identity tối thiểu quyền."
+      - id: CIS-K8S-5.3.2
+        title: "NetworkPolicy mở toang toàn bộ chiều Ingress/Egress (ingress: [{}] / egress: [{}])"
+        severity: High
+        scope: workload
+        owner_type: INFRA_SIDECAR
+        when:
+          all:
+            - {field: exposure_flags.has_overly_permissive_netpol, op: eq, value: true}
+        recommendation: "Thay rule rỗng {} bằng danh sách from/to và ports cụ thể theo sơ đồ DFD; giữ default-deny."

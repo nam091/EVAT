@@ -1,0 +1,12 @@
+Phase 2 anti-hardcode scan
+generated_at: 2026-12-28T05:48:03Z
+scope: git diff backend/app frontend/src (Python/TypeScript source only)
+patterns: kalm, aqagc, microsecend, defectdojo, CSE_CIC, issue_6992, nessus_with_cvssv3, Kalm check ID (RBAC/POD/NP/CM/WL-###)
+
+command: git -C /tmp/sac_phase2_repo diff -- backend/app frontend/src :(exclude)**/__pycache__/** :(exclude)*.pyc
+diff_lines: 1759
+added_lines: 1060
+full_diff_violations: 0
+added_line_violations: 0
+
+RESULT: PASS (0 violations)

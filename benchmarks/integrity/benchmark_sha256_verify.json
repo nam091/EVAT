@@ -1,0 +1,35 @@
+{
+  "generated_at": "2026-12-28T05:48:10Z",
+  "manifest": "/tmp/sac_phase1_manifest.json",
+  "scripts": {
+    "total": 15,
+    "matched": 15,
+    "mismatched": [],
+    "missing": [],
+    "new_scripts": [
+      "benchmarks/scripts/phase2_anti_hardcode_scan.py",
+      "benchmarks/scripts/phase2_benchmark_sha_verify.py",
+      "benchmarks/scripts/phase2_compare.py",
+      "benchmarks/scripts/phase2_ui_verify.mjs"
+    ]
+  },
+  "datasets": {
+    "total": 313,
+    "matched": 313,
+    "mismatched": [],
+    "missing": []
+  },
+  "aqagc_graphs": {
+    "total": 120,
+    "matched": 120,
+    "mismatched": [],
+    "missing": []
+  },
+  "synthetic": {
+    "generator_sha256_match": true,
+    "yaml_hashes_total": 200,
+    "yaml_hashes_matched": 200,
+    "mismatched": []
+  },
+  "all_ok": true
+}
