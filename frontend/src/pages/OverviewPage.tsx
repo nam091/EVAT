@@ -429,8 +429,8 @@ export function OverviewPage({ project }: { project: Project }) {
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {[
                       { label: "Khối", value: kpi.graph.clusters },
-                      { label: "Thành phần thô", value: kpi.graph.raw_nodes },
-                      { label: "Luồng thô", value: kpi.graph.raw_edges },
+                      { label: "Thành phần", value: kpi.graph.raw_nodes },
+                      { label: "Luồng", value: kpi.graph.raw_edges },
                       { label: "Outlier", value: kpi.graph.outliers },
                     ].map((tile) => (
                       <div key={tile.label} className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
@@ -491,12 +491,12 @@ export function OverviewPage({ project }: { project: Project }) {
                             </p>
                             <p className="mt-0.5 text-[10px] text-muted">{formatDateTime(snap.created_at)}</p>
                           </div>
-                          <div className="flex shrink-0 items-center gap-2 text-[10px] text-muted">
+                          <div className="flex shrink-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5 text-[10px] text-muted">
                             <span>{snap.summary.findings ?? 0} phát hiện</span>
                             <span>·</span>
                             <span>{snap.summary.paths ?? 0} đường</span>
                             <span>·</span>
-                            <span className="font-semibold text-danger">{snap.summary.critical_high ?? 0} High/Crit</span>
+                            <span className="font-semibold text-danger">{snap.summary.critical_high ?? 0} Cao/Nghiêm trọng</span>
                           </div>
                         </li>
                       ))}
@@ -570,7 +570,7 @@ export function OverviewPage({ project }: { project: Project }) {
                     </span>
                     <span>
                       Hiện tại: <strong className="text-ink">{diff.current.summary.findings}</strong> phát hiện · <strong className="text-ink">{diff.current.summary.paths}</strong> đường tấn công ·{" "}
-                      <strong className="text-danger">{diff.current.summary.critical_high}</strong> High/Critical
+                      <strong className="text-danger">{diff.current.summary.critical_high}</strong> Cao/Nghiêm trọng
                     </span>
                   </div>
 

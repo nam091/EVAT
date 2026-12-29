@@ -89,9 +89,9 @@ function CellContent({ cell }: { cell: StrideCell }) {
         {cell.manual_note ? <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: "var(--advisory)" }}>Thủ công</span> : null}
       </div>
       {cell.manual_note ? (
-        <p className="line-clamp-2 text-left text-[11px] leading-snug text-ink/85">{cell.manual_note}</p>
+        <p className="line-clamp-3 text-left text-[11px] leading-snug text-ink/85">{cell.manual_note}</p>
       ) : (
-        <p className="line-clamp-2 text-left text-[11px] leading-snug text-muted">{cell.auto[0]?.title ?? ""}</p>
+        <p className="line-clamp-3 text-left text-[11px] leading-snug text-muted">{cell.auto[0]?.title ?? ""}</p>
       )}
     </div>
   );
@@ -564,12 +564,12 @@ export function StridePage({ project }: { project: Project }) {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="evat-table min-w-[1080px]" data-testid="stride-matrix">
+                    <table className="evat-table min-w-[940px]" data-testid="stride-matrix">
                       <thead>
                         <tr>
-                          <th className="sticky left-0 z-10 min-w-[250px] bg-surface">Đối tượng</th>
+                          <th className="sticky left-0 z-10 min-w-[224px] bg-surface">Đối tượng</th>
                           {CATEGORIES.map((cat) => (
-                            <th key={cat} className="min-w-[130px] text-center" title={`${STRIDE_LABELS[cat]} — ${STRIDE_NAMES_VI[cat]}`}>
+                            <th key={cat} className="min-w-[116px] text-center" title={`${STRIDE_LABELS[cat]} — ${STRIDE_NAMES_VI[cat]}`}>
                               <span className="font-mono text-[13px] font-bold text-primary">{cat}</span>
                               <span className="ml-1.5 font-normal normal-case tracking-normal text-muted">{STRIDE_NAMES_VI[cat]}</span>
                             </th>

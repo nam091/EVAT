@@ -13,7 +13,16 @@ import {
   XCircle,
 } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
-import { AUDIT_ACTION_LABELS, ROLE_LABELS, ROLE_SHORT, formatDateTime } from "../lib/format";
+import {
+  AUDIT_ACTION_LABELS,
+  ROLE_LABELS,
+  ROLE_SHORT,
+  SEVERITY_LABELS,
+  SOURCE_LABELS,
+  STATUS_LABELS,
+  VERIFICATION_STATUS_LABELS,
+  formatDateTime,
+} from "../lib/format";
 import type { AdminUser, AuditLog, Flags, HealthPayload, Role } from "../lib/types";
 import { useAuthStore } from "../stores/auth";
 import { toast } from "../stores/toast";
@@ -44,9 +53,47 @@ const ROLE_DESCRIPTIONS: Record<Role, string> = {
 };
 
 const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
+const UUID_TEST_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+const TARGET_TYPE_LABELS: Record<string, string> = {
+  user: "Người dùng",
+  project: "Dự án",
+  ingest_batch: "Lượt nạp dữ liệu",
+  finding_verification: "Xác minh bằng chứng",
+  stride: "Đánh giá STRIDE",
+  assessment_snapshot: "Snapshot",
+  graph_edge: "Luồng dữ liệu",
+};
+
+const PROJECT_FIELD_LABELS: Record<string, string> = {
+  name: "Tên dự án",
+  description: "Mô tả",
+  crown_jewel_roles: "Crown Jewel",
+};
+
+const USER_FIELD_LABELS: Record<string, string> = {
+  display_name: "Họ tên",
+  email: "Email",
+  role: "Vai trò",
+  is_active: "Trạng thái",
+  password: "Mật khẩu",
+};
+
+const STRIDE_RESULT_LABELS: Record<string, string> = {
+  NEEDS_REVIEW: "Cần kiểm tra thêm",
+  MITIGATED: "Đã có kiểm soát",
+  ACCEPTED_RISK: "Chấp nhận rủi ro",
+  NOT_APPLICABLE: "Không áp dụng",
+};
 
 function redactUuids(text: string): string {
   return text.replace(UUID_RE, "••••");
+}
+
+function labelOf<K extends string>(map: Record<K, string>, value: unknown): string {
+  const key = typeof value === "string" ? value : "";
+  if (key && Object.prototype.hasOwnProperty.call(map, key)) return map[key as K];
+  return String(value ?? "—");
 }
 
 function auditSummary(log: AuditLog): string {
@@ -58,32 +105,35 @@ function auditSummary(log: AuditLog): string {
     case "project.created":
       return `Tạo dự án ${pick("name")[0] ?? ""} (${pick("code")[0] ?? ""})`;
     case "project.updated":
-      return `Cập nhật trường: ${Array.isArray(d.fields) ? (d.fields as string[]).join(", ") : "—"}`;
+      return `Cập nhật trường: ${Array.isArray(d.fields) ? (d.fields as string[]).map((field) => PROJECT_FIELD_LABELS[field] ?? field).join(", ") : "—"}`;
     case "project.status_changed":
     case "project.finalized":
-      return `Chuyển trạng thái sang ${pick("status")[0] ?? "—"}`;
+      return `Chuyển trạng thái sang ${labelOf(STATUS_LABELS, pick("status")[0])}`;
     case "project.deleted":
       return `Xóa dự án ${pick("code")[0] ?? ""}`;
     case "ingest.completed":
-      return `Nạp ${pick("source_kind")[0] ?? ""} · ${pick("filename")[0] ?? ""}`;
+      return `Nạp ${labelOf(SOURCE_LABELS, pick("source_kind")[0])} · ${pick("filename")[0] ?? ""}`;
     case "verification.recorded":
-      return `Xác minh ${pick("finding_ref_id")[0] ?? ""}: ${pick("status")[0] ?? ""} → tồn dư ${pick("residual_severity")[0] ?? ""}`;
+      return `Xác minh phát hiện: ${labelOf(VERIFICATION_STATUS_LABELS, pick("status")[0])} → tồn dư ${labelOf(SEVERITY_LABELS, pick("residual_severity")[0])}`;
     case "verification.deleted":
-      return `Xóa xác minh ${pick("finding_ref_id")[0] ?? ""} (${pick("status")[0] ?? ""})`;
-    case "flow.provenance_updated":
-      return `${pick("action")[0] ?? ""} luồng dữ liệu${d.note ? ` · ${String(d.note)}` : ""}`;
+      return `Xóa xác minh (${labelOf(VERIFICATION_STATUS_LABELS, pick("status")[0])})`;
+    case "flow.provenance_updated": {
+      const action = pick("action")[0];
+      const actionLabel = action === "CONFIRM" ? "Xác nhận" : action === "DISMISS" ? "Bỏ" : action === "REOPEN" ? "Mở lại" : String(action ?? "Cập nhật");
+      return `${actionLabel} luồng dữ liệu${d.note ? ` · ${String(d.note)}` : ""}`;
+    }
     case "stride.note_saved":
-      return `Lưu đánh giá STRIDE hạng mục ${pick("category")[0] ?? ""}${d.manual_result ? ` · ${String(d.manual_result)}` : ""}`;
+      return `Lưu đánh giá STRIDE hạng mục ${pick("category")[0] ?? ""}${d.manual_result ? ` · ${labelOf(STRIDE_RESULT_LABELS, d.manual_result)}` : ""}`;
     case "stride.note_cleared":
       return `Xóa đánh giá STRIDE hạng mục ${pick("category")[0] ?? ""}`;
     case "snapshot.created":
-      return `Tạo snapshot ${pick("label")[0] ?? ""} (${pick("kind")[0] ?? ""})`;
+      return `Tạo snapshot ${pick("label")[0] ?? ""} (${d.kind === "RETEST" ? "Retest" : "Baseline"})`;
     case "ai.advisory_generated":
       return `Sinh gợi ý AI (${pick("model")[0] ?? "internal"}) · trạng thái UNVERIFIED`;
     case "admin.user_created":
       return `Tạo người dùng ${pick("username")[0] ?? ""} · ${pick("role")[0] ?? ""}`;
     case "admin.user_updated":
-      return `Cập nhật ${pick("username")[0] ?? ""}: ${Array.isArray(d.changes) ? (d.changes as string[]).join(", ") : "—"}`;
+      return `Cập nhật ${pick("username")[0] ?? ""}: ${Array.isArray(d.changes) ? (d.changes as string[]).map((field) => USER_FIELD_LABELS[field] ?? field).join(", ") : "—"}`;
     default:
       return Object.keys(d).length > 0 ? "Có chi tiết đính kèm" : "—";
   }
@@ -573,8 +623,8 @@ export function AdminPage() {
                             </td>
                             <td className="max-w-[320px] text-xs text-ink/90">{auditSummary(log)}</td>
                             <td className="whitespace-nowrap text-[11px] text-muted">
-                              {log.target_type}
-                              {!UUID_RE.test(log.target_id) && log.target_id ? <span className="ml-1 font-mono text-ink">{log.target_id}</span> : null}
+                              {TARGET_TYPE_LABELS[log.target_type] ?? log.target_type}
+                              {log.target_id && !UUID_TEST_RE.test(log.target_id) ? <span className="ml-1 font-mono text-ink">{log.target_id}</span> : null}
                             </td>
                             <td>
                               {Object.keys(log.detail || {}).length > 0 ? (

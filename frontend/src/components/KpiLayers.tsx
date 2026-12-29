@@ -52,7 +52,7 @@ function LayerCard({
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-[11px] font-bold text-primary">{step}</span>
         <div className="min-w-0">
           <h3 className="text-[13px] font-semibold text-ink">{title}</h3>
-          <p className="text-[11px] text-muted">{caption}</p>
+          <p className="min-h-[16px] text-[11px] leading-snug text-muted">{caption}</p>
         </div>
       </div>
       <div className="mt-3 flex flex-1 flex-col">{children}</div>
@@ -80,9 +80,9 @@ export function KpiLayers({ summary, showLateral = true }: { summary: Verificati
         </div>
         <div className="mt-3 grid grid-cols-5 gap-1.5">
           {ORIGINAL_ORDER.map((sev) => (
-            <div key={sev} className="rounded-md border border-subtle bg-canvas/50 px-2 py-1.5 text-center">
+            <div key={sev} className="rounded-md border border-subtle bg-canvas/50 px-1 py-1.5 text-center">
               <p className="text-[14px] font-semibold tabular-nums text-ink">{summary.original_counts[sev] ?? 0}</p>
-              <p className="mt-0.5 truncate text-[10px] text-muted" title={SEVERITY_LABELS[sev]}>
+              <p className="mt-0.5 flex min-h-[23px] items-center justify-center text-[10px] leading-[1.15] text-muted" title={SEVERITY_LABELS[sev]}>
                 {SEVERITY_LABELS[sev]}
               </p>
             </div>
@@ -124,16 +124,16 @@ export function KpiLayers({ summary, showLateral = true }: { summary: Verificati
                     ? "sev-low"
                     : "sev-none";
             return (
-              <div key={status} className={`flex items-center justify-between gap-1 rounded-md px-2 py-1 text-[11px] ${tone}`}>
-                <span className="truncate">{VERIFICATION_STATUS_LABELS[status]}</span>
-                <strong className="tabular-nums">{summary.status_counts[status] ?? 0}</strong>
+              <div key={status} className={`flex min-h-[26px] items-center justify-between gap-1.5 rounded-md px-2 py-1 text-[11px] leading-tight ${tone}`}>
+                <span className="min-w-0">{VERIFICATION_STATUS_LABELS[status]}</span>
+                <strong className="shrink-0 tabular-nums">{summary.status_counts[status] ?? 0}</strong>
               </div>
             );
           })}
         </div>
       </LayerCard>
 
-      <LayerCard step={3} title="Tồn dư sau kiểm soát" caption="Mức độ còn lại sau khi áp dụng kiểm soát giảm thiểu">
+      <LayerCard step={3} title="Tồn dư sau kiểm soát" caption="Mức độ còn lại sau kiểm soát giảm thiểu">
         <div className="flex items-end justify-between gap-2">
           <div className="flex items-end gap-2">
             <span className="text-kpi font-semibold tabular-nums text-ink">{residualHighCritical}</span>
@@ -162,9 +162,9 @@ export function KpiLayers({ summary, showLateral = true }: { summary: Verificati
         </div>
         <div className="mt-3 grid grid-cols-3 gap-1.5">
           {RESIDUAL_ORDER.map((sev) => (
-            <div key={sev} className="flex items-center justify-between gap-1 rounded-md border border-subtle bg-canvas/50 px-2 py-1 text-[11px]">
-              <span className="truncate text-muted">{SEVERITY_LABELS[sev]}</span>
-              <strong className="tabular-nums text-ink">{summary.residual_counts[sev] ?? 0}</strong>
+            <div key={sev} className="flex min-h-[26px] items-center justify-between gap-1 rounded-md border border-subtle bg-canvas/50 px-1.5 py-1 text-[10.5px] leading-tight">
+              <span className="min-w-0 text-muted" title={SEVERITY_LABELS[sev]}>{SEVERITY_LABELS[sev]}</span>
+              <strong className="shrink-0 tabular-nums text-ink">{summary.residual_counts[sev] ?? 0}</strong>
             </div>
           ))}
         </div>

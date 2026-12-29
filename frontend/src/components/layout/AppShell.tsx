@@ -126,23 +126,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               );
             })}
           </div>
-        ) : (
-          <div className="space-y-0.5">
-            <button
-              type="button"
-              onClick={() => go("/admin")}
-              data-testid="nav-admin"
-              aria-current={route.segments[0] === "admin" ? "page" : undefined}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors",
-                route.segments[0] === "admin" ? "bg-primary/10 text-primary" : "text-muted hover:bg-primary/5 hover:text-ink",
-              )}
-            >
-              <Settings className="h-4 w-4 shrink-0" aria-hidden />
-              Quản trị nền tảng
-            </button>
-          </div>
-        )}
+        ) : null}
       </nav>
 
       <div className="mt-auto space-y-1 border-t border-subtle px-3 py-3">
@@ -151,7 +135,11 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             type="button"
             onClick={() => go("/admin")}
             data-testid="nav-admin-bottom"
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium text-muted transition-colors hover:bg-primary/5 hover:text-ink"
+            aria-current={route.segments[0] === "admin" ? "page" : undefined}
+            className={cn(
+              "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors",
+              route.segments[0] === "admin" ? "bg-primary/10 text-primary" : "text-muted hover:bg-primary/5 hover:text-ink",
+            )}
           >
             <Settings className="h-4 w-4" aria-hidden />
             Quản trị nền tảng

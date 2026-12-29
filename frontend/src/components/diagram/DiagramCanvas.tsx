@@ -418,7 +418,42 @@ export function DiagramCanvas({
   const zoomPercent = Math.round(transform.scale * 100);
 
   return (
-    <div ref={containerRef} className="evat-canvas-grid relative h-full w-full overflow-hidden bg-canvas" data-testid="evat-canvas-wrap">
+    <div className="flex h-full w-full flex-col">
+      <div
+        data-testid="diagram-legend"
+        aria-label="Chú giải sơ đồ"
+        className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-subtle bg-surface px-4 py-1.5 text-[10.5px] leading-none text-muted"
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {(["CRITICAL", "HIGH", "MEDIUM", "LOW"] as ResidualSeverity[]).map((sev) => (
+            <span key={sev} className="inline-flex items-center gap-1">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: SEVERITY_COLOR[sev] }} />
+              {SEVERITY_LABELS[sev]}
+            </span>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge)]" />
+            Quan sát
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-0 w-4 border-t-2 border-dashed border-[var(--diagram-edge)]" />
+            Suy luận [Inferred]
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge-cross)]" />
+            Cắt biên
+          </span>
+          {attackMode ? (
+            <span className="inline-flex items-center gap-1 font-semibold text-danger">
+              <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge-attack)]" />
+              Đường tấn công
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <div ref={containerRef} className="evat-canvas-grid relative min-h-0 w-full flex-1 overflow-hidden bg-canvas" data-testid="evat-canvas-wrap">
       <svg
         ref={svgRef}
         data-testid="evat-canvas"
@@ -509,37 +544,6 @@ export function DiagramCanvas({
         </g>
       </svg>
 
-      <div className="pointer-events-none absolute left-3 top-3 hidden max-w-[240px] rounded-lg border border-subtle bg-surface/95 px-3 py-2 text-[10px] leading-relaxed text-muted shadow-sm backdrop-blur sm:block">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {(["CRITICAL", "HIGH", "MEDIUM", "LOW"] as ResidualSeverity[]).map((sev) => (
-            <span key={sev} className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: SEVERITY_COLOR[sev] }} />
-              {SEVERITY_LABELS[sev]}
-            </span>
-          ))}
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge)]" />
-            Quan sát
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-0 w-4 border-t-2 border-dashed border-[var(--diagram-edge)]" />
-            Suy luận [Inferred]
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge-cross)]" />
-            Cắt biên
-          </span>
-          {attackMode ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-danger">
-              <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge-attack)]" />
-              Đường tấn công
-            </span>
-          ) : null}
-        </div>
-      </div>
-
       <div className="absolute bottom-4 right-4 flex flex-col items-end gap-2">
         <div className="flex flex-col overflow-hidden rounded-lg border border-subtle bg-surface shadow-lg">
           <button
@@ -577,6 +581,7 @@ export function DiagramCanvas({
           <Maximize2 className="h-3.5 w-3.5" aria-hidden />
           Vừa khung
         </button>
+      </div>
       </div>
     </div>
   );

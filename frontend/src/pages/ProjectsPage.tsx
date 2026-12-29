@@ -55,7 +55,7 @@ const emptyForm: ProjectFormState = {
 function StatTile({ label, value, tone }: { label: string; value: number; tone?: "danger" | "default" }) {
   return (
     <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">{label}</p>
+      <p className="min-h-[26px] text-[10px] font-semibold uppercase leading-tight tracking-wider text-muted">{label}</p>
       <p className={`mt-0.5 text-lg font-semibold tabular-nums ${tone === "danger" && value > 0 ? "text-danger" : "text-ink"}`}>{value}</p>
     </div>
   );
@@ -328,7 +328,7 @@ export function ProjectsPage() {
                 <StatTile label="Thành phần" value={project.node_count ?? 0} />
                 <StatTile label="Luồng" value={project.edge_count ?? 0} />
                 <StatTile label="Phát hiện" value={project.finding_count ?? 0} />
-                <StatTile label="High/Critical" value={project.high_critical_count ?? 0} tone="danger" />
+                <StatTile label="Cao/Nghiêm trọng" value={project.high_critical_count ?? 0} tone="danger" />
                 <StatTile label="Lượt nạp" value={project.batch_count ?? 0} />
               </div>
 
