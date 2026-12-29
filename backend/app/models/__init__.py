@@ -28,7 +28,7 @@ ROLES = ("PLATFORM_ADMIN", "VA_LEAD", "VA_ENGINEER", "DEV_INFRA")
 PROJECT_STATUSES = ("DRAFT", "ACTIVE", "TEST", "FINALIZED")
 SEVERITIES = ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 RESIDUAL_SEVERITIES = ("NONE", "INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
-SOURCE_DOMAINS = ("VA", "K8S", "NETWORK", "AD")
+SOURCE_DOMAINS = ("VA", "K8S", "NETWORK", "AD", "HOST_AUDIT", "MANUAL")
 LAYERS = ("NETWORK", "APP_K8S", "AD")
 NODE_KINDS = (
     "EXTERNAL_ENTITY",
@@ -97,8 +97,8 @@ EFFECTIVE_EXPOSURES = ("PUBLIC", "FILTERED_INTERNAL", "ISOLATED", "NOT_APPLICABL
 STRIDE_CATEGORIES = ("S", "T", "R", "I", "D", "E")
 STRIDE_TARGET_TYPES = ("NODE_CLUSTER", "FLOW")
 SNAPSHOT_KINDS = ("BASELINE", "RETEST")
-INGEST_SOURCE_KINDS = ("NESSUS", "K8S", "NETWORK", "AD", "ARCHITECTURE")
-SOURCE_MODES = ("LIVE_SNAPSHOT", "STATIC_MANIFEST", "ARCHITECTURE", "CONFIG", "BLOODHOUND", "NESSUS")
+INGEST_SOURCE_KINDS = ("NESSUS", "K8S", "NETWORK", "AD", "ARCHITECTURE", "HOST_AUDIT")
+SOURCE_MODES = ("LIVE_SNAPSHOT", "STATIC_MANIFEST", "ARCHITECTURE", "CONFIG", "BLOODHOUND", "NESSUS", "HOST_AUDIT")
 
 PROJECT_DATA_TABLES = (
     "projects",
@@ -110,7 +110,12 @@ PROJECT_DATA_TABLES = (
     "stride_assessments",
     "assessment_snapshots",
     "audit_logs",
+    "evidence_attachments",
 )
+
+EVIDENCE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".txt", ".log", ".json", ".csv", ".pdf")
+EVIDENCE_MAX_BYTES = 10 * 1024 * 1024
+MANUAL_NODE_KINDS = ("EXTERNAL_ENTITY", "PROCESS", "DATA_STORE")
 
 
 def _uuid_pk() -> Mapped[uuid.UUID]:
@@ -215,6 +220,9 @@ class GraphNode(Base):
     trust_boundary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     machine_segregation: Mapped[str] = mapped_column(String(24), nullable=False, default="NONE")
     source_domain: Mapped[str] = mapped_column(String(16), nullable=False)
+    layers: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    manual_overrides: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    merged_from_keys: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
     attributes: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     first_batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     last_batch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
@@ -379,3 +387,41 @@ class AuditLog(Base):
     target_id: Mapped[str] = mapped_column(Text, nullable=False, default="")
     detail: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = _ts()
+
+
+class EvidenceAttachment(Base):
+    __tablename__ = "evidence_attachments"
+    __table_args__ = (
+        CheckConstraint(
+            "finding_ref_id IS NOT NULL OR stride_assessment_id IS NOT NULL",
+            name="ck_evidence_target",
+        ),
+        CheckConstraint("size_bytes > 0 AND size_bytes <= 10485760", name="ck_evidence_size"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    finding_ref_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    stride_assessment_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("stride_assessments.id", ondelete="SET NULL"), nullable=True)
+    filename: Mapped[str] = mapped_column(Text, nullable=False)
+    stored_name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    content_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+
+
+class KnowledgeOverride(Base):
+    __tablename__ = "knowledge_overrides"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False, default="cve_cwe")
+    filename: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    entry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_at: Mapped[datetime] = _ts()
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())

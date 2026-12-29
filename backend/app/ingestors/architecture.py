@@ -140,3 +140,14 @@ def ingest_architecture(writer: IngestWriter, data: bytes, filename: str) -> dic
         if result:
             edge_count += 1
     return {"source_mode": "ARCHITECTURE", "nodes": created, "edges": edge_count}
+
+
+def detect(data: bytes, filename: str) -> bool:
+    import re
+
+    text = (data or b"")[:4000].decode("utf-8", errors="ignore")
+    return bool(re.search(r"(?m)^(nodes|components):", text)) or ('"nodes"' in text and '"apiVersion"' not in text)
+
+
+def ingest(data: bytes, filename: str, writer) -> dict[str, Any]:
+    return ingest_architecture(writer, data, filename)

@@ -8,16 +8,12 @@ from sqlalchemy.orm import Session
 from app.core.errors import ApiError
 from app.core.rbac import Role, can_write_project_data, coerce_role
 from app.engines.sanitizer import read_upload_bytes
-from app.ingestors.ad import ingest_ad
-from app.ingestors.architecture import ingest_architecture
-from app.ingestors.k8s import ingest_k8s
-from app.ingestors.nessus import parse_nessus
-from app.ingestors.network import ingest_network
-from app.models import IngestBatch, Project, User
+from app.ingestors.registry import get_ingestor
+from app.models import IngestBatch, KnowledgeOverride, Project, User
 from app.services.audit_service import write_audit
 from app.services.graph_store import IngestWriter
 
-SUPPORTED_KINDS = ("NESSUS", "K8S", "NETWORK", "AD", "ARCHITECTURE")
+SUPPORTED_KINDS = ("NESSUS", "K8S", "NETWORK", "AD", "ARCHITECTURE", "HOST_AUDIT")
 
 
 def ensure_project_writable(project: Project, user: User) -> None:
@@ -44,33 +40,18 @@ def ingest_file(
         raise ApiError(422, "UNSUPPORTED_SOURCE", f"Nguồn dữ liệu không hỗ trợ: {source_kind}")
     payload = read_upload_bytes(data, filename)
     safe_name = (filename or "upload.bin").replace("\\", "/").rsplit("/", 1)[-1][:200]
+    spec = get_ingestor(kind)
+    if spec is None:
+        raise ApiError(422, "UNSUPPORTED_SOURCE", f"Nguồn dữ liệu không hỗ trợ: {source_kind}")
     writer = IngestWriter(session, project, user, source_kind=kind, filename=safe_name, source_mode="")
-    extra: dict[str, Any] = {}
-    if kind == "NESSUS":
-        writer.batch.source_mode = "NESSUS"
-        parsed = parse_nessus(payload)
-        host_keys: dict[str, str] = {}
-        for host in parsed.hosts:
-            resolved_key = writer.upsert_node(host)
-            host_keys[host["node_key"]] = resolved_key
-            writer.touched_assets.add(resolved_key)
-        for finding in parsed.findings:
-            asset_key = host_keys.get(finding["asset_default_key"])
-            if not asset_key:
-                continue
-            candidate = {k: v for k, v in finding.items() if k != "asset_default_key"}
-            writer.upsert_finding(candidate, asset_key)
-        writer.stats["info_skipped"] += parsed.info_skipped
-        writer.deactivate_missing_findings("VA", scope_assets=set(writer.touched_assets))
-        extra = {"hosts": len(parsed.hosts), "info_skipped": parsed.info_skipped}
-    elif kind == "K8S":
-        extra = ingest_k8s(writer, payload, safe_name, source_mode)
-    elif kind == "NETWORK":
-        extra = ingest_network(writer, payload, safe_name)
-    elif kind == "AD":
-        extra = ingest_ad(writer, payload, safe_name)
-    elif kind == "ARCHITECTURE":
-        extra = ingest_architecture(writer, payload, safe_name)
+    cve_override_row = session.scalar(
+        select(KnowledgeOverride)
+        .where(KnowledgeOverride.tenant_id == project.tenant_id, KnowledgeOverride.kind == "cve_cwe")
+        .order_by(KnowledgeOverride.updated_at.desc())
+    )
+    writer.cve_cwe_override = cve_override_row.payload if cve_override_row is not None else None
+    writer.requested_source_mode = source_mode
+    extra = spec.ingest(payload, safe_name, writer)
 
     summary = writer.finalize(extra)
     write_audit(

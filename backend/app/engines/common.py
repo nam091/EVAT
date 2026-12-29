@@ -104,6 +104,8 @@ def normalize_identifier(kind: str, value: Any) -> str | None:
     kind = kind.lower()
     if kind == "ip":
         return text.lower()
+    if kind == "canonical_host":
+        return "".join(ch for ch in text.lower().rstrip(".").split(".", 1)[0] if ch not in "-_ ") or None
     if kind in {"fqdn", "hostname", "service", "sid", "namespace_service", "pod", "name"}:
         return text.lower().rstrip(".")
     if kind == "cidr":

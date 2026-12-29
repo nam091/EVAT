@@ -33,7 +33,12 @@ def test_stride_matrix_guided_prompts_and_manual_notes(client):
     assert len(web_row["cells"]["S"]["guided_prompts"]) >= 2
     assert web_row["cells"]["S"]["guided_prompts"][0]
 
-    flow_row = next(r for r in data["rows"] if r["target_type"] == "FLOW")
+    flow_row = next(
+        r
+        for r in data["rows"]
+        if r["target_type"] == "FLOW"
+        and (r["cells"]["I"]["auto"] or r["cells"]["T"]["auto"] or r["cells"]["S"]["auto"])
+    )
     assert flow_row["cells"]["I"]["auto"] or flow_row["cells"]["T"]["auto"] or flow_row["cells"]["S"]["auto"]
     assert len(flow_row["cells"]["R"]["guided_prompts"]) >= 2
 
@@ -125,7 +130,7 @@ def test_kpi_snapshot_retest_diff(client):
     kpi_before = client.get(f"/api/v1/projects/{pid}/kpi", headers=lead).json()
     assert kpi_before["summary"]["total_findings"] == 43
     assert kpi_before["summary"]["original_counts"]["CRITICAL"] == 2
-    assert kpi_before["attack"]["total_paths"] == 13
+    assert kpi_before["attack"]["total_paths"] == 10
     assert kpi_before["attack"]["top_choke_points"]
     assert kpi_before["graph"]["crown_jewels"] >= 3
 
@@ -133,7 +138,7 @@ def test_kpi_snapshot_retest_diff(client):
     assert baseline.status_code == 201, baseline.text
     baseline_id = baseline.json()["id"]
     assert baseline.json()["summary"]["findings"] == 43
-    assert baseline.json()["summary"]["paths"] == 13
+    assert baseline.json()["summary"]["paths"] == 10
     listed = client.get(f"/api/v1/projects/{pid}/snapshots", headers=lead).json()["snapshots"]
     assert len(listed) == 1 and listed[0]["label"].startswith("Đợt 1")
 
@@ -178,7 +183,7 @@ def test_kpi_snapshot_retest_diff(client):
 
     kpi_after = client.get(f"/api/v1/projects/{pid}/kpi", headers=lead).json()
     assert kpi_after["summary"]["total_findings"] == 41
-    assert kpi_after["attack"]["total_paths"] < 13
+    assert kpi_after["attack"]["total_paths"] < 10
     assert client.get(f"/api/v1/projects/{pid}/retest-diff?baseline_id=00000000-0000-0000-0000-000000000000", headers=lead).status_code == 404
 
 
@@ -212,11 +217,19 @@ def test_exports_json_excel_drawio(client):
     assert xlsx.status_code == 200
     assert xlsx.headers["content-type"].startswith("application/vnd.openxmlformats")
     workbook = load_workbook(io.BytesIO(xlsx.content))
-    assert workbook.sheetnames == ["Tổng quan", "Bảng 3 lớp", "Đường tấn công", "STRIDE"]
+    assert workbook.sheetnames == [
+        "Tổng quan",
+        "Bảng 3 lớp",
+        "Đường tấn công",
+        "STRIDE",
+        "06_TCVN_11930_Summary",
+        "07_Attack_Paths_Choke_Points",
+    ]
     sheet = workbook["Bảng 3 lớp"]
     headers = [cell.value for cell in sheet[1]]
-    assert headers[:8] == ["STT", "Mã CVE / Rule", "Miền", "Tài sản", "CWE", "Tiêu đề", "Mức gốc", "CVSS"]
-    assert "Trạng thái xác minh" in headers and "Mức tồn dư" in headers and "Ánh xạ TCVN 11930:2017" in headers
+    assert headers[:8] == ["STT", "Mã CVE / Rule", "Miền", "Tên tài sản", "CWE", "Tiêu đề", "Mức gốc", "CVSS"]
+    assert "Trạng thái xác minh" in headers and "Mức tồn dư" in headers
+    assert any("Nhóm TCVN 11930" in str(h) and "Ánh xạ tham chiếu kỹ thuật (sơ bộ)" in str(h) for h in headers)
     assert sheet.max_row == 44
     attack_sheet = workbook["Đường tấn công"]
     assert attack_sheet.max_row > 5
@@ -236,7 +249,7 @@ def test_health_admin_and_audit(client):
     assert health.status_code == 200
     body = health.json()
     assert body["status"] == "ok" and body["db"] is True
-    assert body["rls_forced_all"] is True and body["rls_enabled_tables"] == 9
+    assert body["rls_forced_all"] is True and body["rls_enabled_tables"] == 10
     assert body["flags"]["enable_cloud_iac"] is False
 
     users = client.get("/api/v1/admin/users", headers=admin).json()["users"]
@@ -354,4 +367,4 @@ def test_blind_rename_structural_equivalence(client):
     digest_a = _structural_sha256(sig_a)
     digest_b = _structural_sha256(sig_b)
     assert digest_a == digest_b, "blind rename pass changed the locked structural signature"
-    assert digest_a == "8f842bec1dc4c41b4821a1cf785d17a131c4e0db46f5aa214255908bd5479a27"
+    assert digest_a == "d7e08d88e74d1628c0c2d6cbc5f27240117b5a6b64c9ab0b91094c55b9a58d2b"

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
 from app.engines.attack_simulator import feedback_after_change, simulate_attack_paths
+from app.engines.clustering import is_crown_jewel
 from app.engines.common import severity_rank
 from app.engines.verification import (
     VerificationValidationError,
@@ -35,13 +36,63 @@ def _simulate(session: Session, project: Project) -> dict[str, Any]:
     )
 
 
-def _finding_view(finding: Finding, verification: FindingVerification | None, node: GraphNode | None) -> dict[str, Any]:
+def _lateral_context(session: Session, project: Project) -> dict[str, Any]:
+    data = load_raw(session, project)
+    crown_roles = project.crown_jewel_roles or ["Database"]
+    structural_sim = simulate_attack_paths(
+        nodes=data["nodes"],
+        edges=data["edges"],
+        findings=data["findings"],
+        verifications=[],
+        crown_jewel_roles=crown_roles,
+    )
+    exploited_refs = {
+        str(f.get("finding_ref_id"))
+        for path in structural_sim["paths"]
+        for f in path.get("findings", [])
+        if f.get("finding_ref_id")
+    }
+    nodes_by_key = {str(n["node_key"]): n for n in data["nodes"]}
+    return {"nodes": nodes_by_key, "exploited_refs": exploited_refs, "crown_roles": crown_roles}
+
+
+def _infer_lateral_for(
+    finding: Finding,
+    node: GraphNode | None,
+    context: dict[str, Any] | None,
+) -> bool:
+    flags = finding.structured_flags or {}
+    node_attrs = (node.attributes if node is not None else None) or {}
+    if context is None:
+        return infer_lateral_movement_warning(finding_flags=flags, node_attributes=node_attrs)
+    crown_roles = context["crown_roles"]
+    node_dict = {
+        "kind": node.kind if node is not None else "",
+        "role_tech": node.role_tech if node is not None else "",
+        "attributes": node_attrs,
+    }
+    return infer_lateral_movement_warning(
+        finding_flags=flags,
+        finding_severity=str(finding.severity),
+        node_attributes=node_attrs,
+        is_crown_jewel=is_crown_jewel(node_dict, crown_roles),
+        exploited_on_path=str(finding.finding_ref_id) in context["exploited_refs"],
+    )
+
+
+def _finding_view(
+    finding: Finding,
+    verification: FindingVerification | None,
+    node: GraphNode | None,
+    *,
+    lateral_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     flags = finding.structured_flags or {}
     node_attrs = (node.attributes if node is not None else None) or {}
     status = verification.status if verification else "UNVERIFIED"
     residual = effective_severity(finding.severity, verification) if verification else finding.severity
     exposure = verification.effective_exposure if verification else "PUBLIC"
-    lateral = verification.lateral_movement_warning if verification else infer_lateral_movement_warning(finding_flags=flags, node_attributes=node_attrs)
+    lateral = _infer_lateral_for(finding, node, lateral_context)
     return {
         "finding_ref_id": finding.finding_ref_id,
         "source_domain": finding.source_domain,
@@ -145,10 +196,16 @@ def list_findings_with_verification(
         for v in session.scalars(select(FindingVerification).where(FindingVerification.project_id == project.id))
     }
     nodes = {n.node_key: n for n in session.scalars(select(GraphNode).where(GraphNode.project_id == project.id))}
+    lateral_context = _lateral_context(session, project)
     items: list[dict[str, Any]] = []
     term = (search or "").strip().lower()
     for finding in findings:
-        view = _finding_view(finding, verifications.get(finding.finding_ref_id), nodes.get(finding.asset_key))
+        view = _finding_view(
+            finding,
+            verifications.get(finding.finding_ref_id),
+            nodes.get(finding.asset_key),
+            lateral_context=lateral_context,
+        )
         if domain and view["source_domain"].upper() != domain.upper():
             continue
         if status and view["verification_status"].upper() != status.upper():
@@ -243,15 +300,9 @@ def upsert_verification(session: Session, project: Project, user: User, payload:
         select(FindingVerification).where(FindingVerification.project_id == project.id, FindingVerification.finding_ref_id == finding_ref_id)
     )
     before = _simulate(session, project)
-    if existing is not None:
-        lateral = bool(existing.lateral_movement_warning)
-        updated = True
-    else:
-        lateral = infer_lateral_movement_warning(
-            finding_flags=finding.structured_flags or {},
-            node_attributes=(node.attributes if node is not None else None) or {},
-        )
-        updated = False
+    lateral_context = _lateral_context(session, project)
+    lateral = _infer_lateral_for(finding, node, lateral_context)
+    updated = existing is not None
     row = _apply_verification(
         session,
         project,
@@ -313,8 +364,8 @@ def patch_verification(session: Session, project: Project, user: User, verificat
         raise ApiError(422, "VERIFICATION_INVALID", str(exc)) from exc
     node = session.scalar(select(GraphNode).where(GraphNode.project_id == project.id, GraphNode.node_key == finding.asset_key))
     before = _simulate(session, project)
-    # Business rule: editing keeps the stored lateral_movement_warning flag; original_severity always comes from DB finding.
-    lateral = bool(row.lateral_movement_warning)
+    lateral_context = _lateral_context(session, project)
+    lateral = _infer_lateral_for(finding, node, lateral_context)
     updated_row = _apply_verification(
         session,
         project,

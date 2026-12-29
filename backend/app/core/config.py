@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="EVAT_", env_file=".env", extra="ignore")
 
     app_name: str = "EVAT — Evidence-based Vulnerability Assessment & Threat modeling"
-    app_version: str = "2.0.0"
+    app_version: str = "2.1.0"
     app_env: str = "development"
     api_prefix: str = "/api/v1"
     auto_migrate: bool = True
@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_model: str = ""
     ai_timeout_seconds: float = 20.0
+
+    evidence_dir: str = "/data/evidences"
+    max_evidence_bytes: int = 10 * 1024 * 1024
 
     max_upload_bytes: int = 50 * 1024 * 1024
     max_zip_uncompressed_bytes: int = 100 * 1024 * 1024

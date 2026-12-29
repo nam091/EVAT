@@ -65,7 +65,7 @@ def _clean_cwe(values: list[str]) -> list[str]:
     return result
 
 
-def parse_nessus(data: bytes) -> ParsedNessus:
+def parse_nessus(data: bytes, *, cve_cwe_override: dict | None = None) -> ParsedNessus:
     if not data or not data.strip():
         raise ApiError(422, "EMPTY_FILE", "Tệp Nessus rỗng, không có dữ liệu để nạp.")
     try:
@@ -176,6 +176,7 @@ def parse_nessus(data: bytes) -> ParsedNessus:
                 plugin_family=plugin_family,
                 title=plugin_name,
                 description=f"{synopsis} {description}",
+                cve_cwe_override=cve_cwe_override,
             )
             title_lower = plugin_name.lower()
             flags = {
@@ -223,3 +224,41 @@ def parse_nessus(data: bytes) -> ParsedNessus:
     if not parsed.hosts:
         raise ApiError(422, "NO_REPORT_HOSTS", "Tệp Nessus không chứa máy chủ hợp lệ nào.")
     return parsed
+
+
+def detect_nessus(data: bytes, filename: str) -> bool:
+    lower = str(filename or "").lower()
+    if lower.endswith(".nessus"):
+        return True
+    head = (data or b"")[:4000]
+    return b"NessusClientData" in head or b"<ReportHost" in head
+
+
+def ingest_nessus(writer, data: bytes, filename: str) -> dict[str, Any]:
+    writer.batch.source_mode = "NESSUS"
+    parsed = parse_nessus(data, cve_cwe_override=getattr(writer, "cve_cwe_override", None))
+    host_keys: dict[str, str] = {}
+    for host in parsed.hosts:
+        resolved_key = writer.upsert_node(host)
+        host_keys[host["node_key"]] = resolved_key
+        writer.touched_assets.add(resolved_key)
+    for finding in parsed.findings:
+        asset_key = host_keys.get(finding["asset_default_key"])
+        if not asset_key:
+            continue
+        candidate = {k: v for k, v in finding.items() if k != "asset_default_key"}
+        writer.upsert_finding(candidate, asset_key)
+    writer.stats["info_skipped"] += parsed.info_skipped
+    writer.deactivate_missing_findings("VA", scope_assets=set(writer.touched_assets))
+    from app.ingestors.host_audit import ingest_nessus_compliance
+
+    compliance_extra = ingest_nessus_compliance(writer, data)
+    return {"hosts": len(parsed.hosts), "info_skipped": parsed.info_skipped, **compliance_extra}
+
+
+def detect(data: bytes, filename: str) -> bool:
+    return detect_nessus(data, filename)
+
+
+def ingest(data: bytes, filename: str, writer) -> dict[str, Any]:
+    return ingest_nessus(writer, data, filename)

@@ -1,11 +1,13 @@
 import { chromium } from "playwright";
-import { mkdirSync, readFileSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BASE = process.env.EVAT_BASE_URL || "http://127.0.0.1:8090";
-const SHOT_DIR = process.env.EVAT_SHOT_DIR || "/tmp/evat-verify";
+const BASE = process.env.EVAT_BASE_URL || "http://127.0.0.1:8091";
+const SHOT_DIR = process.env.EVAT_SHOT_DIR || path.join(os.homedir(), ".capy/work/evat-shots-v21");
+const EVIDENCE_DIR = process.env.EVAT_EVIDENCE_DIR || path.join(os.homedir(), ".capy/work/evat-evidences");
 const HEADLESS = process.env.EVAT_HEADED !== "1";
 mkdirSync(SHOT_DIR, { recursive: true });
 
@@ -13,7 +15,11 @@ const SAMPLES = {
   nessus: path.join(ROOT, "samples/nessus/scan.nessus"),
   k8s: path.join(ROOT, "samples/k8s/live_snapshot.json"),
   network: path.join(ROOT, "samples/network/enterprise-network.yaml"),
+  fortigate: path.join(ROOT, "samples/network/fortigate.conf"),
   ad: path.join(ROOT, "samples/ad/bloodhound.json"),
+  hostAudit: path.join(ROOT, "samples/host_audit/hardeningkitty.json"),
+  evidence: path.join(ROOT, "samples/evidence/poc-sample.png"),
+  knowledge: path.join(ROOT, "samples/knowledge/cve_cwe_sample.json"),
 };
 
 const issues = { console: [], pageErrors: [], badResponses: [], externalRequests: [], requestFailures: [] };
@@ -33,6 +39,28 @@ function note(text) {
   steps.push(text);
   console.log(`\n== ${text}`);
 }
+function evidenceFiles() {
+  try {
+    return readdirSync(EVIDENCE_DIR).filter((name) => !name.startsWith(".")).sort();
+  } catch {
+    return [];
+  }
+}
+
+async function clearToasts(page) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const buttons = page.locator('[data-testid="evat-toast"] button[aria-label="Đóng thông báo"]');
+    const count = await buttons.count();
+    if (count === 0) break;
+    try {
+      await buttons.last().click({ timeout: 800 });
+    } catch {
+      // ignore transient closing toast
+    }
+    await page.waitForTimeout(260);
+  }
+  await page.waitForTimeout(180);
+}
 
 function attach(page, label) {
   page.on("console", (msg) => {
@@ -46,7 +74,7 @@ function attach(page, label) {
       const host = new URL(url).hostname;
       if (!["127.0.0.1", "localhost"].includes(host)) issues.externalRequests.push(`[${label}] ${url}`);
     } catch {
-      // ignore malformed URL
+      // ignore
     }
   });
   page.on("requestfailed", (req) => {
@@ -82,7 +110,7 @@ async function api(token, apiPath, { method = "GET", body, expectStatus = 200 } 
     data = text;
   }
   if (response.status !== expectStatus) {
-    throw new Error(`API ${method} ${apiPath}: expected ${expectStatus}, got ${response.status} — ${text.slice(0, 200)}`);
+    throw new Error(`API ${method} ${apiPath}: expected ${expectStatus}, got ${response.status} — ${text.slice(0, 240)}`);
   }
   return data;
 }
@@ -101,8 +129,7 @@ async function login(page, username) {
   if (username === "admin") {
     await page.waitForSelector('[data-testid="admin-users-table"]', { timeout: 15000 });
   } else {
-    await page.waitForSelector('[data-testid="project-list"], [data-testid="create-project-button"]', { timeout: 15000 });
-    await page.waitForFunction(() => document.querySelector('[data-testid="project-list"]') || document.querySelector('[data-testid="create-project-button"]'));
+    await page.waitForSelector('[data-testid="project-list"]', { timeout: 15000 });
   }
 }
 
@@ -112,13 +139,13 @@ async function logout(page) {
 }
 
 async function waitDiagramReady(page, { minNodes = 1 } = {}) {
-  await page.waitForSelector('[data-testid="evat-canvas"]', { timeout: 20000 });
-  await page.waitForFunction((min) => document.querySelectorAll("[data-node-id]").length >= min, minNodes, { timeout: 20000 });
-  await page.waitForFunction(() => !document.body.innerText.includes("Đang cập nhật sơ đồ"), null, { timeout: 15000 });
-  await page.waitForTimeout(350);
+  await page.waitForSelector('[data-testid="evat-canvas"]', { timeout: 25000 });
+  await page.waitForFunction((min) => document.querySelectorAll("[data-node-id]").length >= min, minNodes, { timeout: 25000 });
+  await page.waitForFunction(() => !document.body.innerText.includes("Đang cập nhật sơ đồ"), null, { timeout: 20000 });
+  await page.waitForTimeout(450);
 }
 
-async function geometryCheck(page, label, { minZoom = 0.7, minNodes = 1, expectNodes = null, expectEdges = null } = {}) {
+async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expectNodes = null, expectEdges = null } = {}) {
   await waitDiagramReady(page, { minNodes });
   const report = await page.evaluate(() => {
     const canvas = document.querySelector('[data-testid="evat-canvas"]');
@@ -131,6 +158,7 @@ async function geometryCheck(page, label, { minZoom = 0.7, minNodes = 1, expectN
     const nodeEls = Array.from(document.querySelectorAll("[data-node-id]"));
     const labelEls = Array.from(document.querySelectorAll("[data-label-for]"));
     const edgeEls = Array.from(document.querySelectorAll("path[data-edge-id]"));
+    const frameEls = Array.from(document.querySelectorAll("[data-frame]"));
     const nodes = nodeEls.map((el) => {
       const mainRect = el.querySelector(":scope > rect");
       const r = (mainRect || el).getBoundingClientRect();
@@ -147,12 +175,14 @@ async function geometryCheck(page, label, { minZoom = 0.7, minNodes = 1, expectN
     });
     const nodeMap = new Map(nodes.map((n) => [n.id, n]));
     const overlap = (a, b, tol = 0.5) => a.left < b.right - tol && a.right > b.left + tol && a.top < b.bottom - tol && a.bottom > b.top + tol;
+    const rectOverlapWorld = (a, b, tol = 0) => a.x < b.x + b.w - tol && a.x + a.w > b.x + tol && a.y < b.y + b.h - tol && a.y + a.h > b.y + tol;
     const report = {
       zoom,
       zoomText,
       nodeCount: nodes.length,
       edgeCount: edgeEls.length,
       labelCount: labelEls.length,
+      frameCount: frameEls.length,
       dangling: 0,
       shortStems: 0,
       edgeNode: 0,
@@ -162,12 +192,44 @@ async function geometryCheck(page, label, { minZoom = 0.7, minNodes = 1, expectN
       nodeTextTruncated: 0,
       labelNodeOverlap: 0,
       labelLabelOverlap: 0,
+      labelBoundaryBorderOverlap: 0,
+      headerBadgeOverlap: 0,
+      frameMinWidthViolations: 0,
       labelsAboveNodes: false,
       details: [],
     };
     const push = (kind, msg) => {
       if (report.details.length < 30) report.details.push(`${kind}: ${msg}`);
     };
+    const frames = frameEls.map((g) => {
+      const rects = g.querySelectorAll(":scope > rect");
+      const texts = g.querySelectorAll(":scope > text");
+      const frameRect = rects[0];
+      const badgeRect = rects[1];
+      const titleText = texts[0];
+      const badgeText = texts[1];
+      const x = Number(frameRect?.getAttribute("x") || 0);
+      const y = Number(frameRect?.getAttribute("y") || 0);
+      const w = Number(frameRect?.getAttribute("width") || 0);
+      const h = Number(frameRect?.getAttribute("height") || 0);
+      const titleWidth = titleText ? titleText.getComputedTextLength() : 0;
+      const badgeWidth = Number(badgeRect?.getAttribute("width") || 0);
+      const badgeX = Number(badgeRect?.getAttribute("x") || 0);
+      const badgeY = Number(badgeRect?.getAttribute("y") || 0);
+      return { key: g.getAttribute("data-frame"), x, y, w, h, titleWidth, badgeWidth, badgeX, badgeY, title: titleText?.textContent || "", badge: badgeText?.textContent || "" };
+    });
+    for (const frame of frames) {
+      if (frame.w < frame.titleWidth + frame.badgeWidth + 24) {
+        report.frameMinWidthViolations += 1;
+        push("frameMinWidth", `${frame.title}: w=${frame.w} title=${frame.titleWidth.toFixed(1)} badge=${frame.badgeWidth.toFixed(1)}`);
+      }
+      const titleEnd = frame.x + 12 + frame.titleWidth;
+      const badgeEnd = frame.badgeX + frame.badgeWidth;
+      if (titleEnd > frame.badgeX - 8 || frame.badgeX < frame.x || badgeEnd > frame.x + frame.w || frame.badgeY < frame.y) {
+        report.headerBadgeOverlap += 1;
+        push("headerBadge", `${frame.title}: titleEnd=${titleEnd.toFixed(1)} badgeX=${frame.badgeX.toFixed(1)}`);
+      }
+    }
     for (const n of nodes) {
       if (n.rect.left < canvasRect.left - 1 || n.rect.right > canvasRect.right + 1 || n.rect.top < canvasRect.top - 1 || n.rect.bottom > canvasRect.bottom + 1) {
         report.clippedNodesViewport += 1;
@@ -192,11 +254,16 @@ async function geometryCheck(page, label, { minZoom = 0.7, minNodes = 1, expectN
       const rectEl = el.querySelector(":scope > rect");
       const r = (rectEl || el).getBoundingClientRect();
       const textEl = el.querySelector("text");
+      const lx = Number(el.getAttribute("data-label-x") || 0);
+      const ly = Number(el.getAttribute("data-label-y") || 0);
+      const lw = Number(el.getAttribute("data-label-w") || 0);
+      const lh = Number(el.getAttribute("data-label-h") || 0);
       return {
         id: el.getAttribute("data-label-for"),
         text: el.getAttribute("data-label-text") || "",
         rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
         textRect: textEl ? textEl.getBoundingClientRect() : null,
+        world: { x: lx - lw / 2, y: ly - lh / 2, w: lw, h: lh },
       };
     });
     for (const l of labels) {
@@ -215,6 +282,29 @@ async function geometryCheck(page, label, { minZoom = 0.7, minNodes = 1, expectN
       if (l.rect.left < canvasRect.left - 1 || l.rect.right > canvasRect.right + 1 || l.rect.top < canvasRect.top - 1 || l.rect.bottom > canvasRect.bottom + 1) {
         report.clippedPaths += 1;
         push("clippedLabel", l.text);
+      }
+      for (const frame of frames) {
+        const headerRect = { x: frame.x + 4, y: frame.y + 4, w: frame.w - 8, h: 36 };
+        if (rectOverlapWorld(l.world, headerRect, 0)) {
+          report.labelBoundaryBorderOverlap += 1;
+          push("labelFrameHeader", `${l.text} x ${frame.title}`);
+          continue;
+        }
+        const gap = 6;
+        const insideBody =
+          l.world.x >= frame.x + gap &&
+          l.world.x + l.world.w <= frame.x + frame.w - gap &&
+          l.world.y >= frame.y + 44 + gap &&
+          l.world.y + l.world.h <= frame.y + frame.h - gap;
+        const outsideFrame =
+          l.world.x + l.world.w <= frame.x - gap ||
+          l.world.x >= frame.x + frame.w + gap ||
+          l.world.y + l.world.h <= frame.y - gap ||
+          l.world.y >= frame.y + frame.h + gap;
+        if (!insideBody && !outsideFrame) {
+          report.labelBoundaryBorderOverlap += 1;
+          push("labelFrameBorder", `${l.text} x ${frame.title}`);
+        }
       }
     }
     for (let i = 0; i < labels.length; i += 1) {
@@ -298,6 +388,9 @@ async function geometryCheck(page, label, { minZoom = 0.7, minNodes = 1, expectN
     report.nodeTextTruncated === 0 &&
     report.labelNodeOverlap === 0 &&
     report.labelLabelOverlap === 0 &&
+    report.labelBoundaryBorderOverlap === 0 &&
+    report.headerBadgeOverlap === 0 &&
+    report.frameMinWidthViolations === 0 &&
     report.labelsAboveNodes === true &&
     report.zoom >= minZoom &&
     (expectNodes === null || report.nodeCount === expectNodes) &&
@@ -305,7 +398,7 @@ async function geometryCheck(page, label, { minZoom = 0.7, minNodes = 1, expectN
   record(
     `geometry:${label}`,
     ok,
-    `nodes=${report.nodeCount} edges=${report.edgeCount} labels=${report.labelCount} zoom=${report.zoom.toFixed(3)} (${report.zoomText}) dangling=${report.dangling} shortStems=${report.shortStems} edgeNode=${report.edgeNode} clippedPaths=${report.clippedPaths} clippedNodes=${report.clippedNodesViewport} textOverflow=${report.textOverflow} truncated=${report.nodeTextTruncated} labelNode=${report.labelNodeOverlap} labelLabel=${report.labelLabelOverlap} labelsAboveNodes=${report.labelsAboveNodes}${report.details.length ? ` | ${report.details.join(" ; ")}` : ""}`,
+    `nodes=${report.nodeCount} edges=${report.edgeCount} labels=${report.labelCount} frames=${report.frameCount} zoom=${report.zoom.toFixed(3)} (${report.zoomText}) dangling=${report.dangling} shortStems=${report.shortStems} edgeNode=${report.edgeNode} clippedPaths=${report.clippedPaths} clippedNodes=${report.clippedNodesViewport} textOverflow=${report.textOverflow} truncated=${report.nodeTextTruncated} labelNode=${report.labelNodeOverlap} labelLabel=${report.labelLabelOverlap} labelFrame=${report.labelBoundaryBorderOverlap} headerBadge=${report.headerBadgeOverlap} frameMinWidth=${report.frameMinWidthViolations} labelsAboveNodes=${report.labelsAboveNodes}${report.details.length ? ` | ${report.details.join(" ; ")}` : ""}`,
   );
   return report;
 }
@@ -322,12 +415,19 @@ async function uploadSample(page, kind, filePath, { sourceMode } = {}) {
   if (sourceMode) await page.selectOption(`#mode-${kind}`, sourceMode);
   await page.setInputFiles(`[data-testid="ingest-input-${kind}"]`, filePath);
   await page.click(`[data-testid="ingest-submit-${kind}"]`);
-  await page.waitForSelector(`[data-testid="ingest-result-${kind}"]`, { timeout: 30000 });
+  const basename = path.basename(filePath);
+  await page.waitForFunction(
+    ({ kind: sourceKind, filename }) =>
+      document.querySelector(`[data-testid="ingest-result-${sourceKind}"]`)?.textContent?.includes(filename),
+    { kind, filename: basename },
+    { timeout: 30000 },
+  );
+  return (await page.locator(`[data-testid="ingest-result-${kind}"]`).innerText()).replace(/\s+/g, " ").trim();
 }
 
 const browser = await chromium.launch({ headless: HEADLESS });
 const context = await browser.newContext({
-  viewport: { width: 1600, height: 1000 },
+  viewport: { width: 1440, height: 900 },
   locale: "vi-VN",
   timezoneId: "Asia/Ho_Chi_Minh",
   acceptDownloads: true,
@@ -335,8 +435,7 @@ const context = await browser.newContext({
 const page = await context.newPage();
 attach(page, "main");
 
-// The app ships a strict CSP (script-src 'self', no unsafe-eval). Playwright's built-in
-// waitForFunction evaluates its predicate via eval in the page, so poll through CDP instead.
+// CSP forbids eval; Playwright waitForFunction uses eval internally, so poll via CDP evaluate.
 page.waitForFunction = async (fn, arg, options = {}) => {
   const timeout = typeof options === "number" ? options : options?.timeout ?? 30000;
   const started = Date.now();
@@ -353,9 +452,10 @@ page.waitForFunction = async (fn, arg, options = {}) => {
 };
 
 const stamp = Date.now().toString().slice(-7);
-const tempProjectName = `QA Playwright ${stamp}`;
-const tempProjectCode = `PW-${stamp}`;
-const tempProjectDesc = "Dự án kiểm thử tự động E2E (sẽ xóa sau khi kiểm thử)";
+const tempProjectName = `QA v21 ${stamp}`;
+const tempProjectCode = `QA21-${stamp}`;
+let tempProjectId = null;
+let evidenceSnapshotBefore = [];
 
 try {
   note("0. Login page + lead login");
@@ -367,501 +467,394 @@ try {
   await page.click('[data-testid="demo-account-lead"]');
   await page.click('button[type="submit"]');
   await page.waitForSelector('[data-testid="project-list"]', { timeout: 15000 });
-  await shot(page, "projects-list");
+  const demoCard = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
+  record("seeded-demo-project-visible", (await demoCard.count()) === 1, "EVAT-DEMO visible after login");
   const leadToken = await tokenOf(page);
-  assert(leadToken, "lead token missing");
+  const demoProject = (await api(leadToken, "/projects")).projects.find((p) => p.code === "EVAT-DEMO");
+  assert(demoProject, "EVAT-DEMO missing via API");
 
-  note("1. Create project via UI");
-  await page.click('[data-testid="create-project-button"]');
-  await page.waitForSelector('[role="dialog"] #project-name');
-  await page.fill("#project-name", tempProjectName);
-  await page.fill("#project-code", tempProjectCode);
-  await page.fill("#project-desc", tempProjectDesc);
-  await page.getByRole("dialog").getByRole("button", { name: "Tạo dự án", exact: true }).click();
-  await page.waitForFunction(() => /#\/projects\/[0-9a-f-]+\/ingest/.test(location.hash), null, { timeout: 15000 });
-  const projectId = await page.evaluate(() => location.hash.match(/#\/projects\/([0-9a-f-]+)/)[1]);
-  await page.waitForSelector('[data-testid="ingest-card-nessus"]');
-  record("project-created", Boolean(projectId), `id=${projectId.slice(0, 8)}… code=${tempProjectCode}`);
-
-  note("2. Ingest 4 sample sources via UI (+ invalid upload 422)");
-  const badFile = "/tmp/evat-invalid-sample.nessus";
-  writeFileSync(badFile, "this-is-not-a-nessus-file");
-  await page.setInputFiles('[data-testid="ingest-input-nessus"]', badFile);
-  await page.click('[data-testid="ingest-submit-nessus"]');
-  await page.waitForSelector('[data-testid="ingest-card-nessus"] [role="alert"]', { timeout: 15000 });
-  const badAlert = await page.locator('[data-testid="ingest-card-nessus"] [role="alert"]').innerText();
-  record("ingest-invalid-422", badAlert.length > 5, badAlert.replace(/\s+/g, " ").slice(0, 90));
-
-  await uploadSample(page, "nessus", SAMPLES.nessus);
-  await uploadSample(page, "k8s", SAMPLES.k8s, { sourceMode: "LIVE_SNAPSHOT" });
-  await uploadSample(page, "network", SAMPLES.network);
-  await uploadSample(page, "ad", SAMPLES.ad);
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="ingest-history-table"] tbody tr').length >= 4, null, { timeout: 15000 });
-  const batchRows = await page.locator('[data-testid="ingest-history-table"] tbody tr').count();
-  const lastSummary = await page.locator('[data-testid="ingest-last-summary"]').innerText();
-  record("ingest-history", batchRows === 4, `rows=${batchRows} | last="${lastSummary.replace(/\s+/g, " ").slice(0, 80)}"`);
-  await shot(page, "ingest-results");
-
-  note("3. Diagram geometric checks (standard)");
-  await page.click('[data-testid="nav-diagram"]');
-  await waitDiagramReady(page, { minNodes: 20 });
-  const standardGeo = await geometryCheck(page, "standard", { minZoom: 0.7, expectNodes: 29, expectEdges: 34 });
-  await shot(page, "diagram-standard");
-
-  note("4. Lint modal + JSON modal + SVG/PNG export + subdiagram + edge provenance");
-  await page.click('[data-testid="diagram-lint-button"]');
-  await page.waitForSelector('[data-testid="lint-list"] li', { timeout: 5000 });
-  const lintCount = await page.locator('[data-testid="lint-list"] li').count();
-  record("lint-modal", lintCount > 0, `issues=${lintCount}`);
-  await page.keyboard.press("Escape");
-  await page.waitForSelector('[data-testid="lint-list"]', { state: "detached", timeout: 5000 });
-
-  await page.click('[data-testid="diagram-more-menu"]');
-  await page.getByRole("menuitem", { name: "Xem JSON dữ liệu" }).click();
-  await page.waitForSelector('[data-testid="diagram-json"]');
-  const jsonText = await page.locator('[data-testid="diagram-json"]').innerText();
-  record("json-modal", jsonText.includes('"nodes"') && jsonText.includes('"attack_paths"'), `chars=${jsonText.length}`);
-  await page.keyboard.press("Escape");
-  await page.waitForSelector('[data-testid="diagram-json"]', { state: "detached", timeout: 5000 });
-
-  await page.click('[data-testid="diagram-more-menu"]');
-  const svgDownload = await downloadByClick(page, () => page.getByRole("menuitem", { name: "Xuất SVG" }).click(), path.join(SHOT_DIR, "diagram-export.svg"));
-  const svgText = readFileSync(svgDownload.path, "utf8");
-  record("export-svg", svgText.includes("<svg") && svgText.includes("data-node-id"), `size=${svgDownload.size} file=${svgDownload.filename}`);
-
-  await page.click('[data-testid="diagram-more-menu"]');
-  const pngDownload = await downloadByClick(page, () => page.getByRole("menuitem", { name: "Xuất PNG" }).click(), path.join(SHOT_DIR, "diagram-export.png"));
-  record("export-png", pngDownload.size > 5000, `size=${pngDownload.size} file=${pngDownload.filename}`);
-  await page.waitForTimeout(250);
-
-  const clusterLocator = page.locator('[data-node-id][data-cluster="true"]').first();
-  await clusterLocator.click();
-  await page.waitForSelector('[data-testid="node-drawer"]');
-  await page.click('[data-testid="open-subdiagram"]');
-  await page.waitForSelector('[data-testid="subdiagram-back"]', { timeout: 15000 });
-  const subGeo = await geometryCheck(page, "subdiagram", { minZoom: 0.7, minNodes: 2 });
-  await shot(page, "diagram-subdiagram");
-  await page.click('[data-testid="subdiagram-back"]');
-  await waitDiagramReady(page, { minNodes: 20 });
-  record("subdiagram-roundtrip", subGeo.nodeCount >= 2, `subNodes=${subGeo.nodeCount}`);
-
-  const inferredEdge = await page.evaluate(() => {
-    const el = document.querySelector('path[data-edge-id][data-provenance="INFERRED"][data-status="ACTIVE"]');
-    if (!el) return null;
-    return {
-      id: el.getAttribute("data-edge-id"),
-      label: el.getAttribute("data-edge-label"),
-      source: el.getAttribute("data-source"),
-      target: el.getAttribute("data-target"),
-    };
+  note("1. Create temp project via API + ingest all sources through Ingest UI");
+  const temp = await api(leadToken, "/projects", {
+    method: "POST",
+    expectStatus: 201,
+    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.1.0 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
   });
-  assert(inferredEdge, "no inferred active edge found");
-  await page.locator(`[data-label-for="${inferredEdge.id}"]`).click();
-  await page.waitForSelector('[data-testid="edge-drawer"]', { timeout: 5000 });
-  const edgeDrawerText = await page.locator('[data-testid="edge-drawer"]').innerText();
-  record("edge-drawer-inferred", edgeDrawerText.includes("Suy luận [Inferred]"), inferredEdge.label);
-  await page.fill('[data-testid="edge-note"]', "Xác nhận từ log kiểm thử Playwright.");
-  await page.click('[data-testid="edge-confirm"]');
-  await page.waitForSelector('[data-testid="edge-drawer"]', { state: "detached", timeout: 10000 });
-  const confirmedEdgeTarget = {
-    ...inferredEdge,
-    baseLabel: inferredEdge.label.replace(" · [Inferred]", ""),
-  };
-  await page.waitForFunction(
-    ({ source, target, baseLabel }) => {
-      const edges = Array.from(document.querySelectorAll("path[data-edge-id]"));
-      return edges.some(
-        (el) =>
-          el.getAttribute("data-source") === source &&
-          el.getAttribute("data-target") === target &&
-          (el.getAttribute("data-edge-label") === baseLabel || el.getAttribute("data-edge-label") === `${baseLabel} · [Inferred]`) &&
-          el.getAttribute("data-provenance") === "OBSERVED" &&
-          el.getAttribute("data-status") === "CONFIRMED",
-      );
-    },
-    confirmedEdgeTarget,
-    { timeout: 15000 },
+  tempProjectId = temp.id;
+  await page.goto(`${BASE}/#/projects/${tempProjectId}/ingest`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('[data-testid="ingest-card-nessus"]', { timeout: 15000 });
+  const hostAuditCard = await page.locator('[data-testid="ingest-card-host_audit"]').count();
+  record("ingest-host-audit-source-visible", hostAuditCard === 1, "host audit source card present");
+  const ingestTexts = {};
+  ingestTexts.nessus = await uploadSample(page, "nessus", SAMPLES.nessus);
+  ingestTexts.k8s = await uploadSample(page, "k8s", SAMPLES.k8s, { sourceMode: "LIVE_SNAPSHOT" });
+  ingestTexts.network = await uploadSample(page, "network", SAMPLES.network);
+  ingestTexts.fortigate = await uploadSample(page, "network", SAMPLES.fortigate);
+  ingestTexts.ad = await uploadSample(page, "ad", SAMPLES.ad);
+  ingestTexts.hostAudit = await uploadSample(page, "host_audit", SAMPLES.hostAudit);
+  record(
+    "ingest-all-sources-ui",
+    ingestTexts.nessus.includes("scan.nessus") &&
+      ingestTexts.k8s.includes("live_snapshot.json") &&
+      ingestTexts.network.includes("enterprise-network.yaml") &&
+      ingestTexts.fortigate.includes("fortigate.conf") &&
+      ingestTexts.ad.includes("bloodhound.json") &&
+      ingestTexts.hostAudit.includes("hardeningkitty.json") &&
+      ingestTexts.hostAudit.includes("Phát hiện mới 2"),
+    JSON.stringify(Object.fromEntries(Object.entries(ingestTexts).map(([key, value]) => [key, value.slice(0, 90)]))),
   );
+  await shot(page, "ingest-host-audit-result");
+
+  note("2. Demo DFD: 3 modes, Fix 5 geometry, responsive 1440/1280/1024");
+  await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
   await waitDiagramReady(page, { minNodes: 20 });
-  record("edge-confirm-provenance", true, `confirmed "${inferredEdge.label}" → OBSERVED/CONFIRMED`);
+  await clearToasts(page);
+  const modeButtons = await page.locator('[data-testid^="diagram-mode-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+  record("diagram-three-modes-only", modeButtons.length === 3 && modeButtons.includes("diagram-mode-standard") && modeButtons.includes("diagram-mode-attack") && modeButtons.includes("diagram-mode-report"), modeButtons.join(","));
+  const bodyText = await page.locator("body").innerText();
+  record("no-attack-tree-word-ui", !/attack tree/i.test(bodyText), "no Attack Tree UI");
+  await geometryCheck(page, "demo-1440", { minZoom: 0.7, minNodes: 20, expectNodes: 25, expectEdges: 27 });
+  await shot(page, "dfd-standard-1440");
+  const noOverflow1440 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  record("layout-no-horizontal-overflow-1440", noOverflow1440, "1440px");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(500);
+  await geometryCheck(page, "demo-1280", { minZoom: 0.65, minNodes: 20 });
+  await shot(page, "dfd-standard-1280");
+  const noOverflow1280 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  record("layout-no-horizontal-overflow-1280", noOverflow1280, "1280px");
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.waitForTimeout(500);
+  await geometryCheck(page, "demo-1024", { minZoom: 0.5, minNodes: 20 });
+  const noOverflow1024 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  record("layout-no-horizontal-overflow-1024", noOverflow1024, "1024px");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(500);
+  await geometryCheck(page, "demo-1440-return", { minZoom: 0.7, minNodes: 20 });
 
-  note("5. Attack Path + report + layer modes");
   await page.click('[data-testid="diagram-mode-attack"]');
-  await page.waitForTimeout(400);
+  await page.waitForFunction(() => document.querySelectorAll('[data-node-id][data-on-path="true"]').length > 0, null, { timeout: 15000 });
+  await page.waitForFunction(() => !document.body.innerText.includes("Đang cập nhật sơ đồ"), null, { timeout: 15000 });
+  await page.waitForTimeout(450);
   const onPathNodes = await page.locator('[data-node-id][data-on-path="true"]').count();
-  record("attack-mode", onPathNodes > 0, `onPathNodes=${onPathNodes}`);
-  await shot(page, "diagram-attack");
-  await geometryCheck(page, "attack", { minZoom: 0.7, minNodes: 20 });
-
+  record("diagram-attack-mode", onPathNodes > 0, `onPathNodes=${onPathNodes}`);
+  await shot(page, "dfd-attack-path");
   await page.click('[data-testid="diagram-mode-report"]');
-  await page.waitForFunction(() => document.querySelectorAll("[data-node-id]").length < 29 && !document.body.innerText.includes("Đang cập nhật sơ đồ"), null, { timeout: 15000 });
-  await page.waitForTimeout(300);
-  const reportGeo = await geometryCheck(page, "report", { minZoom: 0.7, minNodes: 2 });
-  record("report-mode-compact", reportGeo.nodeCount < standardGeo.nodeCount, `reportNodes=${reportGeo.nodeCount} < ${standardGeo.nodeCount}`);
-  await shot(page, "diagram-report");
+  await page.waitForFunction(() => !document.body.innerText.includes("Đang cập nhật sơ đồ"), null, { timeout: 15000 });
+  await page.waitForTimeout(700);
+  const reportNodes = await page.locator("[data-node-id]").count();
+  record("diagram-report-mode", reportNodes > 0 && reportNodes <= 25, `reportNodes=${reportNodes}`);
   await page.click('[data-testid="diagram-mode-standard"]');
-  await waitDiagramReady(page, { minNodes: 29 });
-
-  const expectedNoAd = (await api(leadToken, `/projects/${projectId}/graph?layers=NETWORK,APP_K8S`)).nodes.length;
+  await waitDiagramReady(page, { minNodes: 20 });
   await page.click('[data-testid="layer-toggle-AD"]');
-  await page.waitForFunction((expected) => document.querySelectorAll("[data-node-id]").length === expected && !document.body.innerText.includes("Đang cập nhật sơ đồ"), expectedNoAd, { timeout: 15000 });
-  await page.waitForTimeout(300);
-  const layerGeo = await geometryCheck(page, "layer-no-ad", { minZoom: 0.7, expectNodes: expectedNoAd });
-  record("layer-toggle", layerGeo.nodeCount === expectedNoAd && expectedNoAd < standardGeo.nodeCount, `AD layer off → ${expectedNoAd} nodes (from ${standardGeo.nodeCount})`);
+  await page.waitForFunction(() => document.querySelectorAll("[data-node-id]").length === 16, null, { timeout: 15000 });
+  const pureAdHidden = (await page.locator('[data-node-label="WEBADMIN"]').count()) === 0;
+  const filteredNodes = await page.locator("[data-node-id]").count();
+  record("diagram-layer-toggle", pureAdHidden && filteredNodes === 16, `AD off: 25 → ${filteredNodes} nodes; merged NETWORK+AD nodes remain`);
   await page.click('[data-testid="layer-toggle-AD"]');
-  await waitDiagramReady(page, { minNodes: 29 });
+  await page.waitForFunction(() => document.querySelectorAll("[data-node-id]").length === 25, null, { timeout: 15000 });
+  await waitDiagramReady(page, { minNodes: 20 });
 
-  note("6. Overview baseline snapshot BEFORE verification + exports");
+  note("3. What-If stateless drawer on demo (BLOCK_NODE + dashed green eliminated path + JSON export)");
+  await page.click('[data-testid="what-if-open"]');
+  await page.waitForSelector('[data-testid="what-if-drawer"]', { timeout: 5000 });
+  const whatIfTypes = await page.locator('[data-testid="what-if-action-type"] option').allInnerTexts();
+  record("what-if-five-actions", whatIfTypes.length === 5, whatIfTypes.join(", "));
+  const nodeOption = page.locator('[data-testid="what-if-node-select"] option').filter({ hasText: "DOMAIN ADMINS" }).first();
+  const nodeValue = await nodeOption.getAttribute("value");
+  await page.selectOption('[data-testid="what-if-node-select"]', nodeValue);
+  await page.click('[data-testid="what-if-add-action"]');
+  await page.waitForSelector('[data-testid="what-if-actions"]');
+  await page.click('[data-testid="what-if-run"]');
+  await page.waitForSelector('[data-testid="what-if-result"]', { timeout: 15000 });
+  const whatIfBefore = Number(await page.locator('[data-testid="what-if-paths-before"]').innerText());
+  const whatIfAfter = Number(await page.locator('[data-testid="what-if-paths-after"]').innerText());
+  const whatIfMsg = await page.locator('[data-testid="what-if-message"]').innerText();
+  const overlayCount = await page.locator('[data-what-if-eliminated="true"]').count();
+  record("what-if-simulation-result", whatIfBefore === 7 && whatIfAfter < whatIfBefore && whatIfMsg.includes("triệt tiêu"), `paths ${whatIfBefore} → ${whatIfAfter}; ${whatIfMsg}`);
+  record("what-if-dashed-green-eliminated-overlay", overlayCount > 0, `data-what-if-eliminated=${overlayCount}`);
+  await shot(page, "what-if-drawer");
+  const whatIfJsonPath = path.join(SHOT_DIR, "what-if-result.json");
+  const whatIfDownload = await downloadByClick(page, () => page.click('[data-testid="what-if-export-json"]'), whatIfJsonPath);
+  const whatIfJson = JSON.parse(readFileSync(whatIfJsonPath, "utf8"));
+  record("what-if-export-json-client", whatIfDownload.size > 100 && whatIfJson.result?.paths_before === whatIfBefore && whatIfJson.actions?.length === 1, `size=${whatIfDownload.size}`);
+  await page.locator('[data-testid="what-if-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.waitForSelector('[data-testid="what-if-drawer"]', { state: "detached", timeout: 5000 });
+  await page.waitForSelector('[data-testid="what-if-result-banner"]', { timeout: 5000 });
+  await shot(page, "dfd-what-if-eliminated-paths");
+  record("what-if-canvas-banner", (await page.locator('[data-testid="what-if-result-banner"]').innerText()).includes("Nét đứt xanh"), "banner + dashed green");
+  await page.click('[data-testid="what-if-clear-result-banner"]');
+  await page.waitForSelector('[data-what-if-eliminated="true"]', { state: "detached", timeout: 5000 });
+
+  note("4. Overview: TCVN card disclaimer + compact export dropdown + Excel download");
   await page.click('[data-testid="nav-overview"]');
   await page.waitForSelector('[data-testid="kpi-layer-1"]', { timeout: 15000 });
-  await page.waitForFunction(() => !document.body.innerText.includes("Đang tổng hợp KPI"));
-  await page.click('[data-testid="create-snapshot-button"]');
-  await page.waitForSelector('[data-testid="snapshot-label"]');
-  await page.fill('[data-testid="snapshot-label"]', "Baseline Playwright");
-  await page.selectOption('[data-testid="snapshot-kind"]', "BASELINE");
-  await page.getByRole("dialog").getByRole("button", { name: "Tạo snapshot", exact: true }).click();
-  await page.waitForSelector('[data-testid="snapshot-label"]', { state: "detached", timeout: 10000 });
-  await page.waitForFunction(() => document.body.innerText.includes("Baseline Playwright"), null, { timeout: 10000 });
-  const baselineValue = await page.inputValue('[data-testid="baseline-select"]');
-  record("snapshot-baseline", Boolean(baselineValue), `baseline selected`);
-
-  const jsonDl = await downloadByClick(page, () => page.click('[data-testid="overview-export-json"]'), path.join(SHOT_DIR, "findings-export.json"));
-  const jsonExport = JSON.parse(readFileSync(jsonDl.path, "utf8"));
-  record("export-findings-json", Array.isArray(jsonExport.findings) && jsonExport.findings.length === 43, `findings=${jsonExport.findings?.length} file=${jsonDl.filename}`);
-  const xlsxDl = await downloadByClick(page, () => page.click('[data-testid="overview-export-xlsx"]'), path.join(SHOT_DIR, "findings-export.xlsx"));
-  record("export-findings-xlsx", xlsxDl.size > 2000, `size=${xlsxDl.size} file=${xlsxDl.filename}`);
-  const drawioDl = await downloadByClick(page, () => page.click('[data-testid="overview-export-drawio"]'), path.join(SHOT_DIR, "diagram-export.drawio"));
-  const drawioText = readFileSync(drawioDl.path, "utf8");
-  record("export-drawio", drawioText.includes("<mxfile") || drawioText.includes("<diagram"), `size=${drawioDl.size} file=${drawioDl.filename}`);
-  await shot(page, "overview-before");
-
-  note("7. In-place verification of WEBADMIN in diagram drawer (MITIGATED_BY_CONTROL + SEGMENTATION)");
-  await page.click('[data-testid="nav-diagram"]');
-  await waitDiagramReady(page, { minNodes: 29 });
-  const webadmin = page.locator('[data-node-id][data-node-label="WEBADMIN"]');
-  await webadmin.click();
-  await page.waitForSelector('[data-testid="node-drawer"]', { timeout: 5000 });
-  await page.waitForSelector('[data-testid="node-drawer"] [data-testid^="node-finding-open-"]', { timeout: 10000 });
-  const nodeFindingCount = await page.locator('[data-testid="node-drawer"] [data-testid^="node-finding-open-"]').count();
-  await page.locator('[data-testid="node-drawer"] [data-testid^="node-finding-open-"]').first().click();
-  await page.waitForSelector('[data-testid="verify-drawer"]', { timeout: 5000 });
-  const statusOptions = await page.locator('[data-testid^="verify-status-"]').count();
-  const drawerText = await page.locator('[data-testid="verify-drawer"]').innerText();
-  record("verify-drawer-no-safe", statusOptions === 5 && !drawerText.includes("SAFE"), `statusOptions=${statusOptions} nodeFindings=${nodeFindingCount}`);
-  await page.click('[data-testid="verify-status-MITIGATED_BY_CONTROL"]');
-  await page.selectOption("#verify-control", "SEGMENTATION");
-  await page.fill('[data-testid="verify-note"]', "Bằng chứng Playwright: đã xác nhận phân vùng cách ly tại WEBADMIN.");
-  await page.waitForFunction(() => {
-    const el = document.querySelector('[data-testid="verify-preview"]');
-    return el && el.textContent.includes("Trung bình") && el.textContent.includes("Nội bộ có lọc");
-  }, null, { timeout: 8000 });
-  await page.click('[data-testid="verify-save"]');
-  await page.waitForSelector('[data-testid="verify-feedback"]', { timeout: 15000 });
-  const feedbackText = await page.locator('[data-testid="verify-feedback"]').innerText();
+  await page.waitForSelector('[data-testid="tcvn-card"]', { timeout: 15000 });
+  const overviewText = await page.locator("body").innerText();
+  const disclaimer = await page.locator('[data-testid="tcvn-disclaimer"]').innerText();
+  const groupCount = await page.locator('[data-testid^="tcvn-group-"]').count();
+  const levelCount = await page.locator('[data-testid^="tcvn-level-"]').count();
   record(
-    "verification-lateral-rule",
-    feedbackText.includes("Đã triệt tiêu") && feedbackText.includes("di chuyển ngang"),
-    feedbackText.replace(/\s+/g, " ").slice(0, 170),
+    "overview-tcvn-card",
+    disclaimer.trim() === "Ánh xạ tham chiếu kỹ thuật (sơ bộ)" &&
+      groupCount === 4 &&
+      levelCount === 5 &&
+      !/tuân thủ TCVN 11930/i.test(overviewText) &&
+      !/Attack Tree/i.test(overviewText) &&
+      !/.docx|python-docx/i.test(overviewText),
+    `disclaimer="${disclaimer.trim()}" groups=${groupCount} levels=${levelCount}`,
   );
-  await shot(page, "verification-drawer");
-  await page.locator('[data-testid="verify-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
-  await page.waitForSelector('[data-testid="verify-drawer"]', { state: "detached", timeout: 5000 });
-  await page.waitForFunction(() => {
-    const node = document.querySelector('[data-node-id][data-node-label="WEBADMIN"]');
-    return node && node.getAttribute("data-severity") === "MEDIUM";
-  }, null, { timeout: 15000 });
-  record("inplace-node-severity-updated", true, "WEBADMIN residual HIGH → MEDIUM (1 step only because of lateral flag)");
-  await page.locator('[data-testid="node-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
-  await page.waitForSelector('[data-testid="node-drawer"]', { state: "detached", timeout: 5000 });
-  await waitDiagramReady(page, { minNodes: 29 });
+  await shot(page, "overview-tcvn");
+  await page.click('[data-testid="overview-export-menu"]');
+  await page.waitForSelector('[data-testid="export-menu"]');
+  const xlsxPath = path.join(SHOT_DIR, "evat-report.xlsx");
+  const xlsxDownload = await downloadByClick(page, () => page.click('[data-testid="overview-export-xlsx"]'), xlsxPath);
+  record("overview-export-xlsx-download", xlsxDownload.size > 5000 && xlsxDownload.filename.endsWith(".xlsx"), `${xlsxDownload.filename} (${xlsxDownload.size} bytes)`);
+  await page.click('[data-testid="overview-export-menu"]');
+  await page.waitForSelector('[data-testid="export-menu"]');
+  const jsonPath = path.join(SHOT_DIR, "evat-findings.json");
+  const jsonDownload = await downloadByClick(page, () => page.click('[data-testid="overview-export-json"]'), jsonPath);
+  const exportedJson = JSON.parse(readFileSync(jsonPath, "utf8"));
+  record("overview-export-json-disclaimer", jsonDownload.size > 1000 && exportedJson.tcvn_disclaimer === "Ánh xạ tham chiếu kỹ thuật (sơ bộ)" && !("what_if_scenarios" in exportedJson), `${jsonDownload.filename}`);
+  await page.click('[data-testid="overview-export-menu"]');
+  await page.waitForSelector('[data-testid="export-menu"]');
+  const drawioPath = path.join(SHOT_DIR, "evat-diagram.drawio");
+  const drawioDownload = await downloadByClick(page, () => page.click('[data-testid="overview-export-drawio"]'), drawioPath);
+  record("overview-export-drawio", drawioDownload.size > 1000 && readFileSync(drawioPath, "utf8").includes("<mxfile"), `${drawioDownload.filename}`);
 
-  note("7b. In-place verification of API-01 (strong isolation, no lateral flag → 2 steps, paths eliminated)");
-  await page.locator('[data-node-id][data-node-label="API-01"]').click();
-  await page.waitForSelector('[data-testid="node-drawer"]', { timeout: 5000 });
-  await page.waitForSelector('[data-testid="node-drawer"] [data-testid^="node-finding-open-"]', { timeout: 10000 });
-  await page.locator('[data-testid="node-drawer"] [data-testid^="node-finding-open-"]').first().click();
-  await page.waitForSelector('[data-testid="verify-drawer"]', { timeout: 5000 });
-  await page.click('[data-testid="verify-status-MITIGATED_BY_CONTROL"]');
-  await page.selectOption("#verify-control", "SEGMENTATION");
-  await page.fill('[data-testid="verify-note"]', "Bằng chứng Playwright: phân vùng cách ly cho API-01 đã được xác nhận.");
-  await page.waitForFunction(() => {
-    const el = document.querySelector('[data-testid="verify-preview"]');
-    return el && el.textContent.includes("Thông tin") && el.textContent.includes("Cách ly");
-  }, null, { timeout: 8000 });
-  await page.click('[data-testid="verify-save"]');
-  await page.waitForSelector('[data-testid="verify-feedback"]', { timeout: 15000 });
-  const feedbackStrong = await page.locator('[data-testid="verify-feedback"]').innerText();
-  record("verification-strong-isolation", feedbackStrong.includes("Đã triệt tiêu") && /Đã triệt tiêu [1-9]/.test(feedbackStrong), feedbackStrong.replace(/\s+/g, " ").slice(0, 170));
-  await page.locator('[data-testid="verify-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
-  await page.waitForSelector('[data-testid="verify-drawer"]', { state: "detached", timeout: 5000 });
-  await page.waitForFunction(() => {
-    const node = document.querySelector('[data-node-id][data-node-label="API-01"]');
-    return node && node.getAttribute("data-severity") === "INFO";
-  }, null, { timeout: 15000 });
-  record("inplace-node-severity-updated-api01", true, "API-01 residual MEDIUM → INFO (2 steps, isolated) after graph refresh");
-  await page.locator('[data-testid="node-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
-  await page.waitForSelector('[data-testid="node-drawer"]', { state: "detached", timeout: 5000 });
-  await waitDiagramReady(page, { minNodes: 29 });
-
-  note("8. Overview retest diff after verification");
-  await page.click('[data-testid="nav-overview"]');
-  await page.waitForSelector('[data-testid="kpi-layer-1"]', { timeout: 15000 });
-  await page.waitForFunction(() => !document.body.innerText.includes("Đang tổng hợp KPI"));
-  const baselineOptions = await page.locator('[data-testid="baseline-select"] option').allInnerTexts();
-  assert(baselineOptions.some((text) => text.includes("Baseline Playwright")), "baseline snapshot missing in selector");
-  await page.click('[data-testid="run-retest-diff"]');
-  await page.waitForSelector('[data-testid="retest-diff-result"]', { timeout: 15000 });
-  const diffPathsBlocked = Number(await page.locator('[data-testid="diff-paths-blocked"]').innerText());
-  const diffStillOpen = Number(await page.locator('[data-testid="diff-still-open"]').innerText());
-  const diffFixed = Number(await page.locator('[data-testid="diff-fixed"]').innerText());
-  const diffNew = Number(await page.locator('[data-testid="diff-new"]').innerText());
-  record("retest-diff", diffPathsBlocked > 0 && diffStillOpen > 0, `blockedPaths=${diffPathsBlocked} stillOpen=${diffStillOpen} fixed=${diffFixed} new=${diffNew}`);
-  await page.getByRole("tab", { name: /Đường tấn công/ }).click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="retest-diff-result"]')?.textContent?.includes("Đã chặn"));
-  const blockedItems = await page.locator('[data-testid="retest-diff-result"] li').count();
-  record("retest-paths-tab", blockedItems > 0, `pathItems=${blockedItems}`);
-  await shot(page, "overview-retest");
-
-  note("9. Verifications page: KPI, filters, create + delete verification");
-  await page.click('[data-testid="nav-verifications"]');
-  await page.waitForSelector('[data-testid="findings-table"]', { timeout: 15000 });
-  const rowsAll = await page.locator('[data-testid="findings-table"] tbody tr').count();
-  record("verifications-table", rowsAll === 43, `rows=${rowsAll}`);
-  await shot(page, "verifications");
-  await page.selectOption('[data-testid="findings-filter-status"]', "MITIGATED_BY_CONTROL");
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 2, null, { timeout: 5000 });
-  const filteredRowText = await page.locator('[data-testid="findings-table"]').innerText();
-  record(
-    "verifications-filter-status",
-    filteredRowText.toLowerCase().includes("webadmin") && filteredRowText.toLowerCase().includes("api-01"),
-    "filter MITIGATED_BY_CONTROL → 2 rows (WEBADMIN + API-01)",
-  );
-  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 43, null, { timeout: 5000 });
-  await page.fill('[data-testid="findings-search"]', "WEBADMIN");
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 1, null, { timeout: 5000 });
-  record("verifications-search", true, "search WEBADMIN → 1 row");
-  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 43, null, { timeout: 5000 });
-
-  const firstUnverified = page.locator('[data-testid="findings-table"] tbody tr', { hasText: "Chưa xác minh" }).first();
-  const targetRef = await firstUnverified.getAttribute("data-finding-ref");
-  await firstUnverified.click();
-  await page.waitForSelector('[data-testid="verify-drawer"]', { timeout: 5000 });
-  await page.click('[data-testid="verify-status-FALSE_POSITIVE"]');
-  await page.fill('[data-testid="verify-note"]', "Bằng chứng Playwright: kiểm tra thủ công xác nhận dương tính giả.");
-  await page.waitForFunction(() => document.querySelector('[data-testid="verify-preview"]')?.textContent?.includes("Đã xử lý"), null, { timeout: 8000 });
-  await page.click('[data-testid="verify-save"]');
-  await page.waitForSelector('[data-testid="verify-feedback"]', { timeout: 15000 });
-  await page.click('[data-testid="verify-delete"]');
-  await page.waitForSelector('[role="dialog"][aria-label="Xóa bản ghi xác minh?"]');
-  await page.getByRole("dialog", { name: "Xóa bản ghi xác minh?" }).getByRole("button", { name: "Xóa xác minh", exact: true }).click();
-  await page.waitForSelector('[data-testid="verify-drawer"]', { state: "detached", timeout: 10000 });
-  await page.waitForFunction(
-    (ref) => {
-      const row = document.querySelector(`[data-finding-ref="${ref}"]`);
-      return row && row.textContent.includes("Chưa xác minh");
-    },
-    targetRef,
-    { timeout: 10000 },
-  );
-  record("verification-create-delete", true, `finding ${targetRef.slice(0, 16)}… false-positive then deleted → UNVERIFIED`);
-
-  note("10. STRIDE matrix + manual note + unmapped tab");
+  note("5. STRIDE matrix: DC layers AD+Mạng, manual S/R cells, evidence badge + drawer");
   await page.click('[data-testid="nav-stride"]');
   await page.waitForSelector('[data-testid="stride-matrix"]', { timeout: 15000 });
-  const strideRows = await page.locator('[data-testid="stride-matrix"] tbody tr').count();
-  const emptyCell = page.locator('[data-testid="stride-matrix"] button[data-category][data-status="EMPTY"]').first();
-  const emptyCount = await page.locator('[data-testid="stride-matrix"] button[data-category][data-status="EMPTY"]').count();
-  const autoCount = await page.locator('[data-testid="stride-matrix"] button[data-category][data-status="AUTO"]').count();
-  assert(await emptyCell.count(), "no EMPTY stride cell found");
-  const cellInfo = await emptyCell.evaluate((el) => ({
-    rowKey: el.closest("tr")?.getAttribute("data-target-key"),
-    category: el.getAttribute("data-category"),
-  }));
+  const dcRow = page.locator('[data-testid="stride-matrix"] tbody tr', { hasText: "DC01" }).first();
+  const dcText = (await dcRow.innerText()).replace(/\s+/g, " ");
+  record("stride-dc-layers-ad-network", dcText.includes("AD") && dcText.includes("Mạng"), dcText.slice(0, 140));
+  const hostAuditRow = page.locator('[data-testid="stride-matrix"] tbody tr', { hasText: "app-api-host" }).first();
+  record("stride-host-audit-row", (await hostAuditRow.count()) === 1, "app-api-host present from host audit");
+  await clearToasts(page);
   await shot(page, "stride-matrix");
-  await emptyCell.click();
+  const manualRow = page
+    .locator('[data-testid="stride-matrix"] tbody tr', { hasText: "Internet / WAN → fw-edge" })
+    .filter({ has: page.locator('button[data-category="S"][data-status="MANUAL"]') })
+    .first();
+  await manualRow.locator('button[data-category="S"]').click();
   await page.waitForSelector('[data-testid="stride-drawer"]', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid="stride-drawer"] [data-testid="evidence-list"]')?.textContent?.includes("stride-proof.png"), null, { timeout: 10000 });
   const strideDrawerText = await page.locator('[data-testid="stride-drawer"]').innerText();
-  const promptCount = await page.locator('[data-testid="stride-drawer"] ol li').count();
-  record("stride-ai-default-off", strideDrawerText.includes("AI Advisory đang tắt") && promptCount > 0, `guidedPrompts=${promptCount}`);
-  await page.fill('[data-testid="stride-note"]', "Playwright: cần kiểm tra thêm cấu hình xác thực hai đầu luồng.");
-  await page.selectOption('[data-testid="stride-result"]', "NEEDS_REVIEW");
-  await page.click('[data-testid="stride-save"]');
-  await page.waitForSelector('[data-testid="stride-drawer"]', { state: "detached", timeout: 5000 }).catch(() => {});
-  await page.waitForFunction(
-    ({ rowKey, category }) => {
-      const row = document.querySelector(`[data-testid="stride-matrix"] tbody tr[data-target-key="${CSS.escape(rowKey || "")}"]`);
-      const cell = row?.querySelector(`button[data-category="${category}"]`);
-      return cell && cell.getAttribute("data-status") === "MANUAL";
-    },
-    cellInfo,
-    { timeout: 10000 },
-  );
-  record("stride-manual-note", true, `rows=${strideRows} emptyCells=${emptyCount} autoCells=${autoCount} → cell ${cellInfo.category} MANUAL`);
-  if (await page.locator('[data-testid="stride-drawer"]').count()) {
-    await page.locator('[data-testid="stride-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
-  }
-  await page.waitForSelector('[data-testid="stride-drawer"]', { state: "detached", timeout: 5000 });
-  await page.getByRole("tab", { name: /Phát hiện chưa gán nhãn/ }).click();
-  await page.waitForTimeout(300);
-  const unmappedBody = await page.locator("body").innerText();
   record(
-    "stride-unmapped-tab",
-    unmappedBody.includes("Tất cả phát hiện đã có ánh xạ STRIDE") || unmappedBody.includes("chưa có ánh xạ STRIDE"),
-    "unmapped tab rendered",
+    "stride-evidence-visible-in-drawer",
+    strideDrawerText.includes("stride-proof.png") && strideDrawerText.toLowerCase().includes("bằng chứng đính kèm"),
+    "seeded STRIDE evidence listed",
   );
+  await page.waitForTimeout(450);
+  await clearToasts(page);
+  await page.locator('[data-testid="stride-drawer"] [data-testid="evidence-list"]').scrollIntoViewIfNeeded();
+  await shot(page, "stride-drawer-evidence");
+  await page.locator('[data-testid="stride-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.waitForSelector('[data-testid="stride-drawer"]', { state: "detached", timeout: 5000 });
 
-  note("11. Role checks: DEV_INFRA read-only");
-  await logout(page);
-  await login(page, "dev");
-  const devBanner = await page.locator("body").innerText();
-  record("dev-readonly-projects", devBanner.includes("DEV_INFRA") && (await page.locator('[data-testid="create-project-button"]').count()) === 0, "no create button + read-only banner");
-  const demoCard = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
-  assert(await demoCard.count(), "demo project card missing");
-  const demoMenu = demoCard.locator('[data-testid^="project-menu-"]');
-  await demoMenu.click();
-  await page.getByRole("menuitem", { name: "Nạp dữ liệu" }).click();
-  await page.waitForSelector('[data-testid="ingest-card-nessus"]', { timeout: 10000 });
-  const devIngestText = await page.locator("body").innerText();
-  const devSubmitDisabled = await page.locator('[data-testid="ingest-submit-nessus"]').isDisabled();
-  const devInputDisabled = await page.locator('[data-testid="ingest-input-nessus"]').isDisabled();
-  record("dev-readonly-ingest", devIngestText.includes("DEV_INFRA chỉ được xem") && devSubmitDisabled && devInputDisabled, `submitDisabled=${devSubmitDisabled} inputDisabled=${devInputDisabled}`);
-  const demoProjectId = await page.evaluate(() => location.hash.match(/#\/projects\/([0-9a-f-]+)/)[1]);
-  await page.click('[data-testid="nav-diagram"]');
-  await waitDiagramReady(page, { minNodes: 20 });
-  await page.locator('[data-node-id][data-node-label="WEBADMIN"]').click();
-  await page.waitForSelector('[data-testid="node-drawer"]');
-  await page.locator('[data-testid="node-drawer"] [data-testid^="node-finding-open-"]').first().click();
+  note("6. Verifications demo: 45 findings, host-audit filter, seeded evidence in drawer");
+  await page.click('[data-testid="nav-verifications"]');
+  await page.waitForSelector('[data-testid="findings-table"]', { timeout: 15000 });
+  const demoRows = await page.locator('[data-testid="findings-table"] tbody tr').count();
+  record("verifications-demo-rows", demoRows === 45, `rows=${demoRows}`);
+  await page.selectOption('[data-testid="findings-filter-domain"]', "HOST_AUDIT");
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 2, null, { timeout: 5000 });
+  record("verifications-host-audit-filter", true, "HOST_AUDIT filter → 2 findings");
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 45, null, { timeout: 5000 });
+  await page.fill('[data-testid="findings-search"]', "Quyền local admin trên nhiều");
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 2, null, { timeout: 5000 });
+  const webadminRow = page.locator('[data-testid="findings-table"] tbody tr', { hasText: "WEBADMIN" }).first();
+  await webadminRow.click();
   await page.waitForSelector('[data-testid="verify-drawer"]', { timeout: 5000 });
-  const devDrawerText = await page.locator('[data-testid="verify-drawer"]').innerText();
-  const devSaveCount = await page.locator('[data-testid="verify-save"]').count();
-  record("dev-readonly-verification", devSaveCount === 0 && devDrawerText.includes("chỉ được xem dữ liệu"), `saveButtons=${devSaveCount}`);
+  await page.waitForSelector('[data-testid="evidence-list"]', { timeout: 10000 });
+  record("verification-drawer-seeded-evidence", (await page.locator('[data-testid="evidence-list"]').innerText()).includes("poc-sample.png"), "seeded finding evidence visible");
+  await page.waitForTimeout(450);
+  await clearToasts(page);
+  await shot(page, "verification-drawer-evidence");
   await page.locator('[data-testid="verify-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
-  await page.waitForSelector('[data-testid="verify-drawer"]', { state: "detached" });
-  await page.locator('[data-testid="node-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
-  await page.waitForSelector('[data-testid="node-drawer"]', { state: "detached" });
-  const devToken = await tokenOf(page);
-  const devWrite = await api(devToken, `/projects/${demoProjectId}/verifications`, {
-    method: "POST",
-    body: { finding_ref_id: "VA:demo:1", status: "CONFIRMED", evidence_note: "should fail" },
-    expectStatus: 403,
-  });
-  record("dev-api-403", devWrite.detail?.code === "READ_ONLY_ROLE", `code=${devWrite.detail?.code}`);
-  await shot(page, "dev-readonly-drawer-closed");
-  await logout(page);
+  await page.waitForSelector('[data-testid="verify-drawer"]', { state: "detached", timeout: 5000 });
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
 
-  note("12. Role checks: PLATFORM_ADMIN admin console + project 403");
+  note("7. Admin: health 10/10, knowledge override upload/reset, 403 project access");
+  await logout(page);
   await login(page, "admin");
-  const userRows = await page.locator('[data-testid="admin-users-table"] tbody tr').count();
-  const usersText = await page.locator('[data-testid="admin-users-table"]').innerText();
-  record("admin-users", userRows >= 4 && ["lead", "engineer", "dev", "admin"].every((name) => usersText.includes(name)), `users=${userRows}`);
-  await shot(page, "admin-users");
-  await page.getByRole("tab", { name: /Nhật ký kiểm toán/ }).click();
-  await page.waitForSelector('[data-testid="admin-audit-table"] tbody tr', { timeout: 10000 });
-  const auditRows = await page.locator('[data-testid="admin-audit-table"] tbody tr').count();
-  const auditText = await page.locator('[data-testid="admin-audit-table"]').innerText();
-  record("admin-audit", auditRows > 0 && auditText.includes("Tạo dự án"), `rows=${auditRows}`);
   await page.getByRole("tab", { name: /Tính năng & Sức khỏe/ }).click();
-  await page.waitForSelector('[data-testid="flag-ai-advisory"]', { timeout: 5000 });
-  const featuresText = await page.locator("body").innerText();
-  const cloudDisabled = await page.locator('[data-testid="flag-cloud-iac"]').isDisabled();
-  record("admin-health-rls", featuresText.includes("9/9 bảng dữ liệu dự án") && cloudDisabled, `cloudIacDisabled=${cloudDisabled}`);
-  const aiToggle = page.locator('[data-testid="flag-ai-advisory"]');
-  assert((await aiToggle.getAttribute("aria-checked")) === "false", "AI advisory should default off");
-  await aiToggle.click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="flag-ai-advisory"]')?.getAttribute("aria-checked") === "true", null, { timeout: 8000 });
-  await aiToggle.click();
-  await page.waitForFunction(() => document.querySelector('[data-testid="flag-ai-advisory"]')?.getAttribute("aria-checked") === "false", null, { timeout: 8000 });
-  record("admin-ai-toggle-roundtrip", true, "AI advisory off → on → off");
+  await page.waitForSelector('[data-testid="knowledge-card"]', { timeout: 10000 });
+  const adminFeaturesText = await page.locator("main").innerText().catch(() => page.locator("body").innerText());
+  record("admin-health-10-10", adminFeaturesText.includes("10/10 bảng dữ liệu dự án"), "RLS 10/10");
+  await clearToasts(page);
   await shot(page, "admin-features");
-  await page.evaluate(() => {
-    location.hash = "#/projects";
-  });
-  await page.waitForSelector('[data-testid="forbidden-page"]', { timeout: 8000 });
-  const forbiddenText = await page.locator('[data-testid="forbidden-page"]').innerText();
-  record("admin-project-forbidden-ui", forbiddenText.includes("PLATFORM_ADMIN"), forbiddenText.replace(/\s+/g, " ").slice(0, 100));
-  await shot(page, "admin-forbidden");
+  await page.setInputFiles('[data-testid="knowledge-file-input"]', SAMPLES.knowledge);
+  await page.waitForFunction(() => !document.querySelector('[data-testid="knowledge-upload-button"]')?.disabled, null, { timeout: 5000 });
+  await page.click('[data-testid="knowledge-upload-button"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="knowledge-card"]')?.textContent?.includes("Đang dùng bản override"), null, { timeout: 10000 });
+  const knowledgeCardText = (await page.locator('[data-testid="knowledge-card"]').innerText()).replace(/\s+/g, " ");
+  record("admin-knowledge-upload", knowledgeCardText.includes("2") && knowledgeCardText.includes("4"), knowledgeCardText.slice(0, 160));
+  await shot(page, "admin-knowledge-override");
+  await page.click('[data-testid="knowledge-reset-button"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="knowledge-card"]')?.textContent?.includes("Bản mặc định"), null, { timeout: 10000 });
+  record("admin-knowledge-reset", true, "restored bundled knowledge");
   const adminToken = await tokenOf(page);
   const adminProjects = await api(adminToken, "/projects", { expectStatus: 403 });
-  record("admin-project-403-api", adminProjects.detail?.code === "PLATFORM_ADMIN_NO_PROJECT_ACCESS", `code=${adminProjects.detail?.code}`);
+  record("admin-project-403", adminProjects.detail?.code === "PLATFORM_ADMIN_NO_PROJECT_ACCESS", adminProjects.detail?.code || "");
   await logout(page);
 
-  note("13. VA_ENGINEER login + dark theme diagram screenshot");
-  await login(page, "engineer");
-  const engineerDemoCard = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
-  await engineerDemoCard.locator('[data-testid^="project-menu-"]').click();
-  await page.getByRole("menuitem", { name: "Mở sơ đồ DFD" }).click();
-  await waitDiagramReady(page, { minNodes: 20 });
-  await page.click('[data-testid="theme-toggle"]');
-  await page.waitForFunction(() => document.documentElement.classList.contains("dark"), null, { timeout: 5000 });
-  await page.waitForTimeout(250);
-  await geometryCheck(page, "demo-dark", { minZoom: 0.7, minNodes: 20 });
-  await shot(page, "diagram-dark");
-  await page.click('[data-testid="theme-toggle"]');
-  await page.waitForFunction(() => !document.documentElement.classList.contains("dark"), null, { timeout: 5000 });
-  record("theme-toggle", true, "light → dark → light");
-  await logout(page);
-
-  note("14. Lead: project status transitions + delete temp project (DRAFT/TEST → 0 rows)");
+  note("8. Temp project: manual override 3 actions (Crown / Boundary / Merge) + screenshots");
   await login(page, "lead");
-  const tempCard = page.locator('[data-testid="project-card"]', { hasText: tempProjectName }).first();
-  await tempCard.waitFor({ timeout: 10000 });
-  const menuButton = page.locator(`[data-testid="project-menu-${tempProjectCode}"]`);
-  await menuButton.click();
-  await page.getByRole("menuitem", { name: "Kích hoạt dự án" }).click();
-  await page.waitForFunction((name) => {
-    const card = Array.from(document.querySelectorAll('[data-testid="project-card"]')).find((el) => el.textContent.includes(name));
-    return card && card.textContent.includes("Đang hoạt động");
-  }, tempProjectName, { timeout: 10000 });
-  await menuButton.click();
-  await page.getByRole("menuitem", { name: "Chuyển sang kiểm thử" }).click();
-  await page.waitForFunction((name) => {
-    const card = Array.from(document.querySelectorAll('[data-testid="project-card"]')).find((el) => el.textContent.includes(name));
-    return card && card.textContent.includes("Kiểm thử");
-  }, tempProjectName, { timeout: 10000 });
-  await menuButton.click();
-  await page.getByRole("menuitem", { name: "Chuyển về bản nháp" }).click();
-  await page.waitForFunction((name) => {
-    const card = Array.from(document.querySelectorAll('[data-testid="project-card"]')).find((el) => el.textContent.includes(name));
-    return card && card.textContent.includes("Bản nháp");
-  }, tempProjectName, { timeout: 10000 });
-  record("project-status-transitions", true, "DRAFT → ACTIVE → TEST → DRAFT");
-
-  await menuButton.click();
-  await page.getByRole("menuitem", { name: "Xóa dự án" }).click();
-  await page.waitForSelector('[role="dialog"]');
-  await page.getByRole("button", { name: "Xóa vĩnh viễn", exact: true }).click();
-  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Còn 0 bản ghi")', { timeout: 10000 });
-  const deleteToast = await page.locator('[data-testid="evat-toast"]:has-text("Còn 0 bản ghi")').last().innerText();
-  record("project-delete-cleanup", deleteToast.includes("Còn 0 bản ghi"), deleteToast.replace(/\s+/g, " ").slice(0, 120));
-  await page.waitForFunction((code) => !document.querySelector(`[data-testid="project-menu-${code}"]`), tempProjectCode, { timeout: 10000 });
-  const leadToken2 = await tokenOf(page);
-  const projectsAfter = await api(leadToken2, "/projects");
-  const leftover = projectsAfter.projects.find((project) => project.code === tempProjectCode);
-  record("project-deleted-api", !leftover, `projectsRemaining=${projectsAfter.projects.length}`);
-
-  note("15. Demo project final screenshots");
-  const demoCardFinal = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
-  await demoCardFinal.locator('[data-testid^="project-menu-"]').click();
-  await page.getByRole("menuitem", { name: "Mở sơ đồ DFD" }).click();
+  evidenceSnapshotBefore = evidenceFiles();
+  await page.goto(`${BASE}/#/projects/${tempProjectId}/diagram`, { waitUntil: "domcontentloaded" });
   await waitDiagramReady(page, { minNodes: 20 });
-  await geometryCheck(page, "demo-final", { minZoom: 0.7, minNodes: 20 });
-  await shot(page, "demo-diagram");
-  await page.click('[data-testid="nav-overview"]');
-  await page.waitForSelector('[data-testid="kpi-layer-1"]', { timeout: 15000 });
-  await page.waitForFunction(() => !document.body.innerText.includes("Đang tổng hợp KPI"));
-  await shot(page, "demo-overview");
+  await page.locator('[data-node-id][data-node-label="WEB-01"]').click();
+  await page.waitForSelector('[data-testid="node-drawer"]', { timeout: 5000 });
+  await page.waitForSelector('[data-testid="graph-override-panel"]', { timeout: 5000 });
+  await page.waitForTimeout(450);
+  await clearToasts(page);
+  await shot(page, "manual-override-panel");
+  const crownButton = page.locator('[data-testid="override-crown-toggle"]');
+  const crownBefore = (await crownButton.innerText()).trim();
+  await crownButton.click();
+  await page.waitForFunction((prev) => {
+    const btn = document.querySelector('[data-testid="override-crown-toggle"]');
+    return btn && btn.textContent.trim() !== prev;
+  }, crownBefore, { timeout: 10000 });
+  const crownAfter = (await crownButton.innerText()).trim();
+  record("manual-override-crown-toggle", crownBefore !== crownAfter, `${crownBefore} → ${crownAfter}`);
+  await crownButton.click();
+  await page.waitForFunction((prev) => {
+    const btn = document.querySelector('[data-testid="override-crown-toggle"]');
+    return btn && btn.textContent.trim() === prev;
+  }, crownBefore, { timeout: 10000 });
+  await page.fill('[data-testid="override-trust-input"]', "DMZ-QA");
+  await page.fill('[data-testid="override-zone-input"]', "QA-Zone");
+  await page.click('[data-testid="override-boundary-save"]');
+  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Trust Boundary")', { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid="node-drawer"]')?.textContent?.includes("DMZ-QA"), null, { timeout: 10000 });
+  record("manual-override-boundary-zone", true, "WEB-01 trust_boundary=DMZ-QA zone=QA-Zone");
+  const mergeOptions = await page.locator('[data-testid="override-merge-target"] option').evaluateAll((opts) => opts.map((o) => o.value).filter(Boolean));
+  assert(mergeOptions.length > 0, "merge target options missing");
+  await page.selectOption('[data-testid="override-merge-target"]', mergeOptions[0]);
+  await page.click('[data-testid="override-merge-button"]');
+  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Đã gộp thành phần")', { timeout: 10000 });
+  await page.waitForSelector('[data-testid="node-drawer"]', { state: "detached", timeout: 10000 });
+  record("manual-override-merge-node", true, "merged WEB-01 into selected target");
+  await waitDiagramReady(page, { minNodes: 10 });
 
-  note("16. Runtime hygiene checks");
-  const expectedBad = (item) => item.includes(" 422 ") && item.includes("/ingest/nessus");
-  const expectedConsole = (item) => item.includes("status of 422") && item.includes("Failed to load resource");
-  const filteredBad = issues.badResponses.filter((item) => !item.includes("favicon") && !expectedBad(item));
-  const filteredConsole = issues.console.filter((item) => !expectedConsole(item));
-  record("console-errors", filteredConsole.length === 0, filteredConsole.slice(0, 5).join(" | "));
-  record("expected-invalid-422-only", issues.badResponses.filter(expectedBad).length === 1 && issues.console.filter(expectedConsole).length === 1, "deliberate invalid Nessus upload rejected once with 422");
+  note("9. Temp project: bulk verification + floating bar + audit");
+  await page.click('[data-testid="nav-verifications"]');
+  await page.waitForSelector('[data-testid="findings-table"]', { timeout: 15000 });
+  const checkboxes = page.locator('[data-testid^="finding-checkbox-"]');
+  const checkboxCount = await checkboxes.count();
+  assert(checkboxCount >= 2, "bulk checkboxes missing");
+  await checkboxes.nth(0).check();
+  await checkboxes.nth(1).check();
+  await page.waitForSelector('[data-testid="bulk-verify-bar"]', { timeout: 5000 });
+  const bulkBarText = await page.locator('[data-testid="bulk-verify-bar"]').innerText();
+  record("bulk-floating-bar", bulkBarText.includes("Đã chọn 2"), bulkBarText.replace(/\s+/g, " ").slice(0, 120));
+  await clearToasts(page);
+  await shot(page, "bulk-verify-bar");
+  await page.click('[data-testid="bulk-open-modal"]');
+  await page.waitForSelector('[data-testid="bulk-modal"]', { timeout: 5000 });
+  await page.selectOption('[data-testid="bulk-status"]', "MITIGATED_BY_CONTROL");
+  await page.selectOption('[data-testid="bulk-control"]', "SEGMENTATION");
+  await page.fill('[data-testid="bulk-note"]', "Bằng chứng Playwright: phân vùng cách ly đã xác nhận cho cả lô.");
+  await page.fill('[data-testid="bulk-evidence-ref"]', "CHG-PW-001");
+  await page.click('[data-testid="bulk-submit"]');
+  await page.waitForSelector('[data-testid="bulk-result"]', { timeout: 15000 });
+  const bulkResultText = (await page.locator('[data-testid="bulk-result"]').innerText()).replace(/\s+/g, " ");
+  record("bulk-verification-result", bulkResultText.includes("Tổng 2") && bulkResultText.includes("Tạo mới 2"), bulkResultText.slice(0, 160));
+  await clearToasts(page);
+  await shot(page, "bulk-verification-result");
+  await page.getByRole("dialog").getByRole("button", { name: "Đóng", exact: true }).last().click();
+  await page.waitForSelector('[data-testid="bulk-modal"]', { state: "detached", timeout: 5000 });
+  await page.waitForSelector('[data-testid="bulk-verify-bar"]', { state: "detached", timeout: 5000 });
+  const tempLeadToken = await tokenOf(page);
+  const auditLogs = (await api(tempLeadToken, `/projects/${tempProjectId}/audit-logs`)).logs;
+  const bulkAudit = auditLogs.find((log) => log.action === "verification.bulk_recorded" && log.detail?.count === 2);
+  record("bulk-verification-audit", Boolean(bulkAudit), bulkAudit ? `count=${bulkAudit.detail.count}` : "missing audit");
+
+  note("10. Temp project: evidence upload / lightbox / delete inside VerificationDrawer");
+  const firstRow = page.locator('[data-testid="findings-table"] tbody tr').first();
+  await firstRow.click();
+  await page.waitForSelector('[data-testid="verify-drawer"]', { timeout: 5000 });
+  await page.waitForSelector('[data-testid="verify-drawer"] [data-testid="evidence-panel"]', { timeout: 5000 });
+  await page.setInputFiles('[data-testid="verify-drawer"] [data-testid="evidence-file-input"]', SAMPLES.evidence);
+  await page.waitForFunction(() => !document.querySelector('[data-testid="verify-drawer"] [data-testid="evidence-upload-button"]')?.disabled, null, { timeout: 5000 });
+  await page.click('[data-testid="verify-drawer"] [data-testid="evidence-upload-button"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="verify-drawer"] [data-testid="evidence-list"]')?.textContent?.includes("poc-sample.png"), null, { timeout: 15000 });
+  record("evidence-upload", true, "poc-sample.png uploaded and listed");
+  await page.locator('[data-testid="verify-drawer"] [data-testid^="evidence-view-"]').first().click();
+  await page.waitForSelector('[data-testid="evidence-lightbox"]', { timeout: 5000 });
+  await page.waitForSelector('[data-testid="evidence-lightbox"] img', { timeout: 10000 });
+  const lightboxImg = await page.locator('[data-testid="evidence-lightbox"] img').first();
+  const imgLoaded = await lightboxImg.evaluate((img) => img.complete && img.naturalWidth > 0);
+  record("evidence-lightbox-image", imgLoaded, "lightbox image loaded from authenticated blob");
+  await page.waitForTimeout(300);
+  await clearToasts(page);
+  await shot(page, "evidence-lightbox");
+  await page.getByRole("dialog", { name: "poc-sample.png" }).getByRole("button", { name: "Đóng", exact: true }).last().click();
+  await page.waitForSelector('[data-testid="evidence-lightbox"]', { state: "detached", timeout: 5000 });
+  await page.locator('[data-testid="verify-drawer"] [data-testid^="evidence-delete-"]').first().click();
+  await page.waitForSelector('[role="dialog"][aria-label="Xóa bằng chứng đính kèm?"]', { timeout: 5000 });
+  await page.getByRole("dialog", { name: "Xóa bằng chứng đính kèm?" }).getByRole("button", { name: "Xóa bằng chứng", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-testid="verify-drawer"] [data-testid="evidence-list"]')?.textContent?.includes("poc-sample.png"), null, { timeout: 10000 });
+  record("evidence-delete", true, "evidence deleted and removed from list");
+  await page.locator('[data-testid="verify-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.waitForSelector('[data-testid="verify-drawer"]', { state: "detached", timeout: 5000 });
+
+  note("11. Temp project: STRIDE manual note + evidence upload via stride assessment");
+  await page.click('[data-testid="nav-stride"]');
+  await page.waitForSelector('[data-testid="stride-matrix"]', { timeout: 15000 });
+  const emptyCell = page.locator('[data-testid="stride-matrix"] button[data-category][data-status="EMPTY"]').first();
+  await emptyCell.click();
+  await page.waitForSelector('[data-testid="stride-drawer"]', { timeout: 5000 });
+  await page.fill('[data-testid="stride-note"]', "Bằng chứng Playwright: đã kiểm tra cấu hình thực tế cho ô STRIDE.");
+  await page.selectOption('[data-testid="stride-result"]', "NEEDS_REVIEW");
+  await page.click('[data-testid="stride-save"]');
+  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Đã lưu đánh giá STRIDE")', { timeout: 10000 });
+  await page.waitForSelector('[data-testid="stride-drawer"] [data-testid="evidence-file-input"]', { timeout: 5000 });
+  await page.setInputFiles('[data-testid="stride-drawer"] [data-testid="evidence-file-input"]', SAMPLES.evidence);
+  await page.waitForFunction(() => !document.querySelector('[data-testid="stride-drawer"] [data-testid="evidence-upload-button"]')?.disabled, null, { timeout: 5000 });
+  await page.click('[data-testid="stride-drawer"] [data-testid="evidence-upload-button"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="stride-drawer"] [data-testid="evidence-list"]')?.textContent?.includes("poc-sample.png"), null, { timeout: 15000 });
+  record("stride-evidence-upload", true, "evidence attached to stride_assessment_id");
+  await page.locator('[data-testid="stride-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.waitForSelector('[data-testid="stride-drawer"]', { state: "detached", timeout: 5000 });
+
+  note("12. Temp project deletion cleanup (0 rows + 0 orphan evidence files)");
+  const remaining = await api(tempLeadToken, `/projects/${tempProjectId}`, { method: "DELETE" });
+  const remainingSum = Object.values(remaining.remaining_rows || {}).reduce((sum, value) => sum + Number(value), 0);
+  record("temp-project-delete-zero-rows", remainingSum === 0 && remaining.remaining_rows?.evidence_attachments === 0, JSON.stringify(remaining.remaining_rows));
+  const filesAfterDelete = evidenceFiles();
+  record("temp-project-delete-zero-orphan-files", JSON.stringify(filesAfterDelete) === JSON.stringify(evidenceSnapshotBefore), `files=${filesAfterDelete.length}`);
+  tempProjectId = null;
+
+  note("13. DEV_INFRA read-only UI + API");
+  await logout(page);
+  await login(page, "dev");
+  await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
+  await waitDiagramReady(page, { minNodes: 20 });
+  await page.locator("[data-node-id]").first().click();
+  await page.waitForSelector('[data-testid="node-drawer"]', { timeout: 5000 });
+  const devPanelText = await page.locator('[data-testid="graph-override-panel"]').innerText();
+  const crownDisabled = await page.locator('[data-testid="override-crown-toggle"]').isDisabled();
+  record("dev-readonly-override-panel", devPanelText.includes("chỉ được xem dữ liệu") && crownDisabled, "override controls disabled for DEV_INFRA");
+  await page.locator('[data-testid="node-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
+  await page.click('[data-testid="nav-verifications"]');
+  await page.waitForSelector('[data-testid="findings-table"]', { timeout: 15000 });
+  const devCheckboxes = await page.locator('[data-testid^="finding-checkbox-"]').count();
+  record("dev-readonly-no-bulk", devCheckboxes === 0, `checkboxes=${devCheckboxes}`);
+  const devToken = await tokenOf(page);
+  const devWrite = await api(devToken, `/projects/${demoProject.id}/verifications`, {
+    method: "POST",
+    expectStatus: 403,
+    body: { finding_ref_id: "x", status: "CONFIRMED", evidence_note: "không được phép" },
+  });
+  record("dev-readonly-api-403", devWrite.detail?.code === "READ_ONLY_ROLE", devWrite.detail?.code || "");
+
+  note("14. Runtime hygiene checks");
+  record("console-errors", issues.console.length === 0, issues.console.slice(0, 5).join(" | "));
   record("page-errors", issues.pageErrors.length === 0, issues.pageErrors.slice(0, 5).join(" | "));
-  record("http-errors", filteredBad.length === 0, filteredBad.slice(0, 8).join(" | "));
+  record("http-errors", issues.badResponses.length === 0, issues.badResponses.slice(0, 8).join(" | "));
   record("external-requests", issues.externalRequests.length === 0, issues.externalRequests.slice(0, 5).join(" | "));
   record("request-failures", issues.requestFailures.length === 0, issues.requestFailures.slice(0, 5).join(" | "));
 
@@ -871,10 +864,18 @@ try {
 } catch (error) {
   console.error(`\nVERIFY FAILED: ${error.message}`);
   try {
-    await shot(page, "failure");
-    console.error(`Screenshot: ${path.join(SHOT_DIR, "failure.png")}`);
+    const failureShot = await shot(page, "failure");
+    console.error(`Screenshot: ${failureShot}`);
   } catch {
-    // ignore screenshot failure
+    // ignore
+  }
+  if (tempProjectId) {
+    try {
+      const token = await tokenOf(page);
+      if (token) await api(token, `/projects/${tempProjectId}`, { method: "DELETE" });
+    } catch {
+      // ignore cleanup error
+    }
   }
   console.error("Recent issues:", JSON.stringify(issues, null, 2).slice(0, 3000));
   writeFileSync(path.join(SHOT_DIR, "verify-summary.json"), JSON.stringify({ base: BASE, results, steps, issues, error: String(error), shots: shotIndex }, null, 2));

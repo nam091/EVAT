@@ -8,7 +8,7 @@ from app.models import COMPENSATING_CONTROL_TYPES, VERIFICATION_STATUSES
 
 STRONG_ISOLATION_CONTROLS = frozenset({"SEGMENTATION", "K8S_NETWORK_POLICY"})
 PERIMETER_CONTROLS = frozenset({"PERIMETER_FIREWALL", "WAF", "MTLS_AUTH", "INTERNAL_ONLY", "OTHER"})
-EXCLUDED_STATUSES = frozenset({"FALSE_POSITIVE", "NOT_APPLICABLE"})
+EXCLUDED_STATUSES = frozenset({"FALSE_POSITIVE", "NOT_APPLICABLE", "PATCHED"})
 
 
 class VerificationValidationError(ValueError):
@@ -46,18 +46,51 @@ def validate_verification_payload(
     return normalized_status, note, control
 
 
+NODE_LATERAL_FLAGS = ("privileged", "dcsync", "exposed_admin_port", "host_network", "host_path")
+
+
 def infer_lateral_movement_warning(
     *,
     finding_flags: Mapping[str, Any] | None = None,
+    finding_severity: str | None = None,
     node_flags: Mapping[str, Any] | None = None,
     node_attributes: Mapping[str, Any] | None = None,
+    is_crown_jewel: bool = False,
+    exploited_on_path: bool = False,
 ) -> bool:
-    """Derive lateral-movement warning strictly from structured flags (never from free text)."""
-    sources: list[Mapping[str, Any]] = [finding_flags or {}, node_flags or {}, node_attributes or {}]
-    for source in sources:
-        for flag in LATERAL_STRUCTURED_FLAGS:
-            if source.get(flag) is True:
-                return True
+    """Derive lateral-movement warning strictly from structured risk evidence (never free text).
+
+    Rules:
+    - Any structured flag on the finding itself (critical_cve, privileged, host_network, any_any, dcsync,
+      cleartext_secret) always triggers the warning.
+    - For a HIGH/CRITICAL finding, the warning is also raised when the asset node is privileged/dcsync/
+      exposed_admin_port or a Crown Jewel, or when the finding is an exploit step on an internal attack path.
+    - LOW/INFO and MEDIUM transport configuration findings (e.g. weak TLS) never trigger it unless the
+      finding itself carries a structured lateral flag.
+    """
+    f_flags = finding_flags or {}
+    for flag in LATERAL_STRUCTURED_FLAGS:
+        if f_flags.get(flag) is True:
+            return True
+    if finding_severity is None:
+        sources: list[Mapping[str, Any]] = [node_flags or {}, node_attributes or {}]
+        for source in sources:
+            for flag in LATERAL_STRUCTURED_FLAGS:
+                if source.get(flag) is True:
+                    return True
+        return False
+    if severity_rank(finding_severity) < severity_rank("HIGH"):
+        return False
+    node_ctx: dict[str, Any] = {}
+    node_ctx.update(node_attributes or {})
+    node_ctx.update(node_flags or {})
+    if is_crown_jewel:
+        return True
+    if exploited_on_path:
+        return True
+    for flag in NODE_LATERAL_FLAGS:
+        if node_ctx.get(flag) is True:
+            return True
     return False
 
 
@@ -111,6 +144,8 @@ def _vget(verification: Any, key: str, default: Any = "") -> Any:
 def effective_severity(finding_severity: str, verification: Any | None) -> str:
     if verification is None:
         return norm_severity(finding_severity)
+    if str(_vget(verification, "status")).upper() == "PATCHED":
+        return "NONE"
     residual = str(_vget(verification, "residual_severity") or "").strip().upper()
     return residual if residual in {"NONE", "INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"} else norm_severity(finding_severity)
 

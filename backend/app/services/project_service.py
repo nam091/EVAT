@@ -12,6 +12,7 @@ from app.core.rbac import can_write_project_data, coerce_role
 from app.models import (
     AssessmentSnapshot,
     AuditLog,
+    EvidenceAttachment,
     Finding,
     FindingVerification,
     GraphEdge,
@@ -22,6 +23,7 @@ from app.models import (
     User,
 )
 from app.services.audit_service import write_audit
+from app.services.evidence_service import cleanup_project_evidence_files
 
 STATUS_TRANSITIONS = {
     "DRAFT": {"ACTIVE", "TEST", "FINALIZED"},
@@ -151,6 +153,7 @@ def delete_project(session: Session, project: Project, user: User) -> dict[str, 
     project_id = project.id
     tenant_id = project.tenant_id
     code = project.code
+    cleanup_project_evidence_files(session, project_id)
     # audit logs have no FK cascade; remove explicitly so a DRAFT/TEST project leaves zero rows.
     session.execute(delete(AuditLog).where(AuditLog.project_id == project_id))
     session.execute(delete(Project).where(Project.id == project_id))
@@ -170,6 +173,7 @@ def remaining_rows(session: Session, project_id: Any) -> dict[str, int]:
         "stride_assessments": StrideAssessment,
         "assessment_snapshots": AssessmentSnapshot,
         "audit_logs": AuditLog,
+        "evidence_attachments": EvidenceAttachment,
     }
     result: dict[str, int] = {}
     for name, model in tables.items():

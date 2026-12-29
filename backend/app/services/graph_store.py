@@ -54,6 +54,12 @@ class IngestWriter:
             f.finding_ref_id: f
             for f in session.scalars(select(Finding).where(Finding.project_id == self.project_id))
         }
+        self.merged_aliases: dict[str, str] = {}
+        for node in self.nodes.values():
+            for alias in node.merged_from_keys or []:
+                alias_text = str(alias)
+                if alias_text:
+                    self.merged_aliases[alias_text] = node.node_key
         self.resolver = EntityResolver(self.nodes.values())
         self.seen_nodes: set[str] = set()
         self.seen_findings: set[str] = set()
@@ -77,25 +83,70 @@ class IngestWriter:
     def upsert_node(self, candidate: dict[str, Any]) -> str:
         identifiers = collect_identifiers(candidate)
         default_key = str(candidate["node_key"])
-        key, matched = self.resolver.resolve(identifiers, default_key)
-        if not matched and default_key in self.nodes:
-            key, matched = default_key, True
         attrs = dict(candidate.get("attributes") or {})
         attr_ids = [{"type": t, "value": v} for t, v in identifiers]
         attrs["identifiers"] = attr_ids
+        alias_target = self.merged_aliases.get(default_key)
+        if alias_target and alias_target in self.nodes:
+            key, matched = alias_target, True
+        else:
+            key, matched = self.resolver.resolve(
+                identifiers,
+                default_key,
+                attributes=attrs,
+                name=str(candidate.get("name") or ""),
+                kind=str(candidate.get("kind") or ""),
+            )
+            if not matched and default_key in self.nodes:
+                key, matched = default_key, True
+        candidate_layer = str(candidate.get("layer") or "NETWORK").upper()
 
         if matched and key in self.nodes:
             node = self.nodes[key]
-            merged = merge_attributes(node.attributes or {}, attrs)
+            existing_attrs = dict(node.attributes or {})
+            existing_tb = node.trust_boundary
+            existing_zone = node.zone
+            overrides = set(node.manual_overrides or [])
+            merged = merge_attributes(existing_attrs, attrs)
+            if "is_crown_jewel" in overrides:
+                if "is_crown_jewel" in existing_attrs:
+                    merged["is_crown_jewel"] = existing_attrs.get("is_crown_jewel")
+                else:
+                    merged.pop("is_crown_jewel", None)
+                if existing_attrs.get("crown_jewel_reason") is not None:
+                    merged["crown_jewel_reason"] = existing_attrs.get("crown_jewel_reason")
+                else:
+                    merged.pop("crown_jewel_reason", None)
+            if "zone" in overrides:
+                if existing_attrs.get("zone_name") is not None:
+                    merged["zone_name"] = existing_attrs.get("zone_name")
+                else:
+                    merged.pop("zone_name", None)
             node.attributes = merged
+            existing_layers = {str(x).upper() for x in (node.layers or []) if x}
+            if not existing_layers:
+                existing_layers = {str(node.layer).upper()}
+            existing_layers.add(candidate_layer)
+            node.layers = sorted(existing_layers)
+            self.resolver.register(
+                key,
+                identifiers,
+                attributes=attrs,
+                name=str(candidate.get("name") or ""),
+                kind=str(candidate.get("kind") or ""),
+            )
             candidate_role = str(candidate.get("role_tech") or "")
             if candidate_role and (not node.role_tech or node.role_tech in {"Máy chủ", "Host", "Workload"}):
                 node.role_tech = candidate_role
             candidate_boundary = str(candidate.get("trust_boundary") or "")
-            if candidate_boundary and (not node.trust_boundary or node.trust_boundary in {"Mạng nội bộ", "Internal"}):
+            if "trust_boundary" in overrides:
+                node.trust_boundary = existing_tb
+            elif candidate_boundary and (not node.trust_boundary or node.trust_boundary in {"Mạng nội bộ", "Internal"}):
                 node.trust_boundary = candidate_boundary
-                if candidate.get("zone"):
+                if candidate.get("zone") and "zone" not in overrides:
                     node.zone = str(candidate["zone"])
+            if "zone" in overrides:
+                node.zone = existing_zone
             priority = {"VA": 1, "NETWORK": 1, "ARCH": 1, "K8S": 2, "AD": 3}
             candidate_domain = str(candidate.get("source_domain", "")).upper()
             if priority.get(candidate_domain, 0) > priority.get(node.source_domain, 0):
@@ -116,7 +167,8 @@ class IngestWriter:
                 tenant_id=self.tenant_id,
                 project_id=self.project_id,
                 node_key=key,
-                layer=str(candidate.get("layer") or "NETWORK").upper(),
+                layer=candidate_layer,
+                layers=[candidate_layer],
                 kind=str(candidate.get("kind") or "PROCESS").upper(),
                 name=str(candidate.get("name") or key),
                 role_tech=str(candidate.get("role_tech") or ""),
@@ -124,13 +176,21 @@ class IngestWriter:
                 trust_boundary=str(candidate.get("trust_boundary") or "External"),
                 machine_segregation=str(candidate.get("machine_segregation") or "NONE").upper(),
                 source_domain=str(candidate.get("source_domain") or "VA").upper(),
+                manual_overrides=[],
+                merged_from_keys=[],
                 attributes={**attrs, "identifiers": attr_ids},
                 first_batch_id=self.batch.id,
                 last_batch_id=self.batch.id,
             )
             self.session.add(node)
             self.nodes[key] = node
-            self.resolver.register(key, identifiers)
+            self.resolver.register(
+                key,
+                identifiers,
+                attributes=attrs,
+                name=str(candidate.get("name") or ""),
+                kind=str(candidate.get("kind") or ""),
+            )
             self.stats["nodes_created"] += 1
         self.seen_nodes.add(key)
         return key
@@ -141,6 +201,8 @@ class IngestWriter:
     def upsert_edge(self, candidate: dict[str, Any]) -> str | None:
         src_key = str(candidate.get("source_key") or "")
         dst_key = str(candidate.get("target_key") or "")
+        src_key = self.merged_aliases.get(src_key, src_key)
+        dst_key = self.merged_aliases.get(dst_key, dst_key)
         if not src_key or not dst_key or src_key == dst_key:
             return None
         src = self.nodes.get(src_key)
@@ -200,6 +262,7 @@ class IngestWriter:
         return edge_key
 
     def upsert_finding(self, candidate: dict[str, Any], asset_key: str, *, track_asset: bool = True) -> str:
+        asset_key = self.merged_aliases.get(asset_key, asset_key)
         asset = self.nodes.get(asset_key)
         source_domain = str(candidate.get("source_domain") or "").upper()
         vuln_id = str(candidate.get("vuln_id") or "").strip()

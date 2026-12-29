@@ -6,6 +6,7 @@ import {
   Crown,
   FileQuestion,
   Lightbulb,
+  Paperclip,
   RefreshCw,
   Save,
   Search,
@@ -18,6 +19,7 @@ import { DOMAIN_LABELS, LAYER_LABELS, STRIDE_LABELS, STRIDE_NAMES_VI, formatDate
 import type { Project, StrideCell, StrideCategory, StrideMatrix, StrideRow } from "../lib/types";
 import { canWriteProject, useAuthStore } from "../stores/auth";
 import { toast } from "../stores/toast";
+import { EvidencePanel } from "../features/evidence";
 import {
   Badge,
   Button,
@@ -34,6 +36,7 @@ import {
 } from "../components/ui";
 
 const CATEGORIES: StrideCategory[] = ["S", "T", "R", "I", "D", "E"];
+const STRIDE_LAYER_SHORT: Record<string, string> = { NETWORK: "Mạng", APP_K8S: "App/K8s", AD: "AD" };
 
 const MANUAL_RESULTS = [
   { value: "", label: "Không kết luận" },
@@ -87,6 +90,12 @@ function CellContent({ cell }: { cell: StrideCell }) {
           </span>
         ) : null}
         {cell.manual_note ? <span className="text-[9px] font-bold uppercase tracking-wide" style={{ color: "var(--advisory)" }}>Thủ công</span> : null}
+        {(cell.evidences?.length ?? 0) > 0 ? (
+          <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold text-primary" title={`${cell.evidences?.length} bằng chứng đính kèm`}>
+            <Paperclip className="h-2.5 w-2.5" aria-hidden />
+            {cell.evidences?.length}
+          </span>
+        ) : null}
       </div>
       {cell.manual_note ? (
         <p className="line-clamp-3 text-left text-[11px] leading-snug text-ink/85">{cell.manual_note}</p>
@@ -106,6 +115,7 @@ function StrideDrawer({
   aiEnabled,
   onClose,
   onCellUpdated,
+  onRefresh,
 }: {
   project: Project;
   row: StrideRow;
@@ -115,6 +125,7 @@ function StrideDrawer({
   aiEnabled: boolean;
   onClose: () => void;
   onCellUpdated: (cell: StrideCell, summary: StrideMatrix["summary"]) => void;
+  onRefresh: () => Promise<void> | void;
 }) {
   const readOnly = !canWrite || project.status === "FINALIZED";
   const [note, setNote] = useState(cell.manual_note ?? "");
@@ -175,7 +186,7 @@ function StrideDrawer({
       title={row.label}
       subtitle={
         <span>
-          {row.sublabel} · {LAYER_LABELS[row.layer] ?? row.layer}
+          {row.sublabel} · {(row.layers && row.layers.length > 0 ? row.layers : [row.layer]).map((layer) => LAYER_LABELS[layer] ?? layer).join(" · ")}
         </span>
       }
       footer={
@@ -233,6 +244,11 @@ function StrideDrawer({
               ) : null}
               {row.is_outlier ? <Badge tone="medium">Outlier</Badge> : null}
               <Badge tone="neutral">{row.target_type === "FLOW" ? "Luồng dữ liệu" : "Thành phần"}</Badge>
+              {(row.layers && row.layers.length > 0 ? row.layers : [row.layer]).map((layer) => (
+                <Badge key={layer} tone="neutral" title={LAYER_LABELS[layer] ?? layer}>
+                  {STRIDE_LAYER_SHORT[layer] ?? LAYER_LABELS[layer] ?? layer}
+                </Badge>
+              ))}
               {cell.status !== "EMPTY" ? (
                 <Badge tone={cell.status === "MANUAL" ? "vex" : "primary"}>
                   {cell.status === "MANUAL" ? "Có đánh giá thủ công" : "Tín hiệu tự động"}
@@ -358,6 +374,18 @@ function StrideDrawer({
             </div>
           )}
         </section>
+
+        <div className="border-t border-subtle pt-4">
+          <EvidencePanel
+            projectId={project.id}
+            strideAssessmentId={cell.assessment_id ?? null}
+            initialEvidences={cell.evidences ?? []}
+            canWrite={canWrite}
+            finalized={project.status === "FINALIZED"}
+            title="Bằng chứng đính kèm cho đánh giá thủ công"
+            onChanged={() => void onRefresh()}
+          />
+        </div>
 
         <section className="border-t border-subtle pt-4">
           <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
@@ -592,7 +620,11 @@ export function StridePage({ project }: { project: Project }) {
                                     {row.sublabel}
                                   </p>
                                   <div className="mt-1 flex flex-wrap items-center gap-1">
-                                    <Badge tone="neutral">{LAYER_LABELS[row.layer] ?? row.layer}</Badge>
+                                    {(row.layers && row.layers.length > 0 ? row.layers : [row.layer]).map((layer) => (
+                                      <Badge key={layer} tone="neutral" title={LAYER_LABELS[layer] ?? layer}>
+                                        {STRIDE_LAYER_SHORT[layer] ?? LAYER_LABELS[layer] ?? layer}
+                                      </Badge>
+                                    ))}
                                     {row.is_outlier ? (
                                       <Badge tone="medium">
                                         <AlertTriangle className="h-2.5 w-2.5" aria-hidden />
@@ -706,6 +738,7 @@ export function StridePage({ project }: { project: Project }) {
           aiEnabled={flags.enable_ai_advisory}
           onClose={() => setSelected(null)}
           onCellUpdated={(cell, nextSummary) => applyCellUpdate(selectedRow.target_key, selected.category, cell, nextSummary)}
+          onRefresh={load}
         />
       ) : null}
     </div>

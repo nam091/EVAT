@@ -5,7 +5,7 @@ import {
   Camera,
   CheckCircle2,
   Crown,
-  Download,
+  FileJson2,
   FileSpreadsheet,
   GitCompareArrows,
   Layers,
@@ -23,6 +23,8 @@ import type { DiffFinding, DiffPath, KpiPayload, Project, RetestDiff, Snapshot }
 import { canWriteProject, useAuthStore } from "../stores/auth";
 import { toast } from "../stores/toast";
 import { KpiLayers } from "../components/KpiLayers";
+import { TcvnCard } from "../features/tcvn";
+import { ExportMenu } from "../features/export";
 import {
   Badge,
   Button,
@@ -265,6 +267,36 @@ export function OverviewPage({ project }: { project: Project }) {
     }
   };
 
+  const exportItems = [
+    {
+      key: "json",
+      label: "JSON chuẩn hóa",
+      hint: "findings.json",
+      icon: <FileJson2 className="h-3.5 w-3.5" />,
+      testId: "overview-export-json",
+      onClick: () => void exportFile("json"),
+      disabled: exporting !== null,
+    },
+    {
+      key: "xlsx",
+      label: "Excel 3 lớp (.xlsx)",
+      hint: "Tổng quan, STRIDE, TCVN, đường tấn công",
+      icon: <FileSpreadsheet className="h-3.5 w-3.5" />,
+      testId: "overview-export-xlsx",
+      onClick: () => void exportFile("xlsx"),
+      disabled: exporting !== null,
+    },
+    {
+      key: "drawio",
+      label: "Sơ đồ Draw.io",
+      hint: "diagram.drawio",
+      icon: <Workflow className="h-3.5 w-3.5" />,
+      testId: "overview-export-drawio",
+      onClick: () => void exportFile("drawio"),
+      disabled: exporting !== null,
+    },
+  ];
+
   const onSnapshotCreated = (snapshot: Snapshot) => {
     setSnapshots((prev) => [snapshot, ...prev]);
     setBaselineId(snapshot.id);
@@ -287,15 +319,7 @@ export function OverviewPage({ project }: { project: Project }) {
             <Button variant="secondary" size="sm" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => void load()} disabled={loading}>
               Tải lại
             </Button>
-            <Button variant="secondary" size="sm" icon={<Download className="h-3.5 w-3.5" />} loading={exporting === "json"} onClick={() => void exportFile("json")} data-testid="overview-export-json">
-              JSON
-            </Button>
-            <Button variant="secondary" size="sm" icon={<FileSpreadsheet className="h-3.5 w-3.5" />} loading={exporting === "xlsx"} onClick={() => void exportFile("xlsx")} data-testid="overview-export-xlsx">
-              Excel
-            </Button>
-            <Button variant="secondary" size="sm" icon={<Workflow className="h-3.5 w-3.5" />} loading={exporting === "drawio"} onClick={() => void exportFile("drawio")} data-testid="overview-export-drawio">
-              Draw.io
-            </Button>
+            <ExportMenu items={exportItems} disabled={exporting !== null} testId="overview-export-menu" />
             {canWrite ? (
               <Button variant="primary" size="sm" icon={<Camera className="h-4 w-4" />} onClick={() => setSnapshotOpen(true)} data-testid="create-snapshot-button">
                 Tạo snapshot
@@ -319,6 +343,8 @@ export function OverviewPage({ project }: { project: Project }) {
       ) : kpi ? (
         <div className="space-y-5">
           <KpiLayers summary={kpi.summary} />
+
+          {kpi.tcvn ? <TcvnCard tcvn={kpi.tcvn} /> : null}
 
           <div className="grid gap-4 xl:grid-cols-2">
             <Card>

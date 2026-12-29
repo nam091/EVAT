@@ -143,3 +143,13 @@ async def ingest_architecture_route(
     session: Session = Depends(get_session),
 ):
     return await _handle_ingest(project_id, "ARCHITECTURE", file, "ARCHITECTURE", user, session)
+
+
+@router.post("/{project_id}/ingest/host-audit")
+async def ingest_host_audit_route(
+    project_id: str,
+    file: UploadFile = File(...),
+    user: User = Depends(require_project_writer),
+    session: Session = Depends(get_session),
+):
+    return await _handle_ingest(project_id, "HOST_AUDIT", file, "HOST_AUDIT", user, session)

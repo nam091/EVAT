@@ -1,0 +1,4 @@
+hostname,id,title,result,severity,category,description,recommendation
+app-api-host,LYNIS-001,Ensure centralized audit logging is configured,failed,HIGH,Logging,Local audit logs are not forwarded to a central collector.,Configure rsyslog/auditd forwarding and monitor with SIEM.
+app-api-host,LYNIS-002,Ensure MFA is enforced for administrative accounts,failed,HIGH,Authentication,Administrative SSH accounts use password-only authentication.,Enforce MFA and SSH keys for administrative access.
+app-api-host,LYNIS-003,Ensure password policy requires minimum length 14,passed,LOW,Authentication,Password policy meets baseline.,No action required.

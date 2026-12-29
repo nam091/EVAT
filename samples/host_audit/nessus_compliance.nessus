@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NessusClientData_v2 xmlns:cm="http://www.nessus.org/cm">
+  <Report name="Host hardening compliance sample">
+    <ReportHost name="198.51.100.98">
+      <HostProperties>
+        <tag name="hostname">app-api-host</tag>
+        <tag name="host-fqdn">app-api-host.lab.example</tag>
+        <tag name="host-ip">198.51.100.98</tag>
+        <tag name="operating-system">Ubuntu 22.04</tag>
+      </HostProperties>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="3" pluginID="90001" pluginName="CIS Ubuntu Linux Benchmark" pluginFamily="Policy Compliance">
+        <cm:compliance-check-name>Ensure auditd service is enabled and active</cm:compliance-check-name>
+        <cm:compliance-result>FAILED</cm:compliance-result>
+        <cm:compliance-severity>HIGH</cm:compliance-severity>
+        <cm:compliance-audit-file>CIS Ubuntu 22.04 L1</cm:compliance-audit-file>
+        <cm:compliance-info>auditd is not installed; security events are not centrally recorded.</cm:compliance-info>
+        <cm:compliance-solution>Install auditd, enable the service, and forward audit logs to the central collector.</cm:compliance-solution>
+      </ReportItem>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="2" pluginID="90002" pluginName="CIS Ubuntu Linux Benchmark" pluginFamily="Policy Compliance">
+        <cm:compliance-check-name>Ensure SSH root login is disabled</cm:compliance-check-name>
+        <cm:compliance-result>FAILED</cm:compliance-result>
+        <cm:compliance-severity>MEDIUM</cm:compliance-severity>
+        <cm:compliance-audit-file>CIS Ubuntu 22.04 L1</cm:compliance-audit-file>
+        <cm:compliance-info>PermitRootLogin is configured as yes in sshd_config.</cm:compliance-info>
+        <cm:compliance-solution>Set PermitRootLogin no and restart sshd.</cm:compliance-solution>
+      </ReportItem>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="1" pluginID="90003" pluginName="CIS Ubuntu Linux Benchmark" pluginFamily="Policy Compliance">
+        <cm:compliance-check-name>Ensure password reuse is limited</cm:compliance-check-name>
+        <cm:compliance-result>PASSED</cm:compliance-result>
+        <cm:compliance-severity>LOW</cm:compliance-severity>
+        <cm:compliance-audit-file>CIS Ubuntu 22.04 L1</cm:compliance-audit-file>
+        <cm:compliance-info>pam_pwhistory is configured.</cm:compliance-info>
+      </ReportItem>
+    </ReportHost>
+  </Report>
+</NessusClientData_v2>

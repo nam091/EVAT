@@ -1,14 +1,18 @@
 import type {
   AdminUser,
   AuditLog,
+  BulkVerificationPayload,
+  BulkVerificationResponse,
   CompensatingControl,
   DemoAccount,
+  EvidenceAttachment,
   FindingsResponse,
   Flags,
   GraphPayload,
   HealthPayload,
   IngestBatch,
   IngestSummary,
+  KnowledgeState,
   KpiPayload,
   Project,
   ProjectStatus,
@@ -18,10 +22,13 @@ import type {
   StrideCell,
   StrideMatrix,
   SubdiagramPayload,
+  TcvnPayload,
   User,
   VerificationResponse,
   VerificationStatus,
   VerificationSummary,
+  WhatIfAction,
+  WhatIfResult,
 } from "./types";
 
 const API_BASE = "/api/v1";
@@ -203,11 +210,17 @@ export const api = {
     auditLogs: (projectId: string) => request<{ logs: AuditLog[] }>(`/projects/${projectId}/audit-logs`),
   },
   ingest: {
-    upload: (projectId: string, kind: "nessus" | "k8s" | "network" | "ad" | "architecture", file: File, sourceMode?: string) => {
+    upload: (
+      projectId: string,
+      kind: "nessus" | "k8s" | "network" | "ad" | "architecture" | "host_audit",
+      file: File,
+      sourceMode?: string,
+    ) => {
       const form = new FormData();
       form.append("file", file, file.name);
       if (kind === "k8s" && sourceMode) form.append("source_mode", sourceMode);
-      return request<IngestSummary>(`/projects/${projectId}/ingest/${kind}`, { method: "POST", formData: form });
+      const route = kind === "host_audit" ? "host-audit" : kind;
+      return request<IngestSummary>(`/projects/${projectId}/ingest/${route}`, { method: "POST", formData: form });
     },
   },
   graph: {
@@ -218,6 +231,16 @@ export const api = {
     nodeDetail: (projectId: string, key: string) => request<Record<string, unknown>>(`/projects/${projectId}/graph/node`, { query: { key } }),
     provenance: (projectId: string, payload: { edge_ids: string[]; action: "CONFIRM" | "DISMISS" | "REOPEN"; note?: string }) =>
       request<{ updated: number; action: string }>(`/projects/${projectId}/flows/provenance`, { method: "POST", body: payload }),
+    overrideNode: (
+      projectId: string,
+      nodeKey: string,
+      payload: { is_crown_jewel?: boolean; crown_jewel_reason?: string; trust_boundary?: string; zone?: string },
+    ) => request<Record<string, unknown>>(`/projects/${projectId}/graph/nodes/${encodeURIComponent(nodeKey)}`, { method: "PATCH", body: payload }),
+    mergeNodes: (projectId: string, payload: { source_key: string; target_key: string }) =>
+      request<{ merged: boolean; moved_edges: number; merged_edges: number; moved_findings: number; merged_from_keys: string[] }>(
+        `/projects/${projectId}/graph/merge-nodes`,
+        { method: "POST", body: payload },
+      ),
   },
   findings: {
     list: (
@@ -235,6 +258,36 @@ export const api = {
       request<{ deleted: boolean; feedback: VerificationResponse["feedback"] }>(`/projects/${projectId}/verifications/${verificationId}`, {
         method: "DELETE",
       }),
+    bulk: (projectId: string, payload: BulkVerificationPayload) =>
+      request<BulkVerificationResponse>(`/projects/${projectId}/verifications/bulk`, { method: "POST", body: payload }),
+  },
+  evidences: {
+    list: (projectId: string, params: { finding_ref_id?: string; stride_assessment_id?: string } = {}) =>
+      request<{ evidences: EvidenceAttachment[]; total: number }>(`/projects/${projectId}/evidences`, { query: params }),
+    upload: (
+      projectId: string,
+      file: File,
+      target: { finding_ref_id?: string; stride_assessment_id?: string },
+    ) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      if (target.finding_ref_id) form.append("finding_ref_id", target.finding_ref_id);
+      if (target.stride_assessment_id) form.append("stride_assessment_id", target.stride_assessment_id);
+      return request<EvidenceAttachment>(`/projects/${projectId}/evidences`, { method: "POST", formData: form });
+    },
+    blob: async (projectId: string, evidenceId: string): Promise<Blob> => {
+      const response = await request<Response>(`/projects/${projectId}/evidences/${evidenceId}/content`, { raw: true });
+      return response.blob();
+    },
+    remove: (projectId: string, evidenceId: string) =>
+      request<{ deleted: boolean }>(`/projects/${projectId}/evidences/${evidenceId}`, { method: "DELETE" }),
+  },
+  whatIf: {
+    simulate: (projectId: string, actions: WhatIfAction[]) =>
+      request<WhatIfResult>(`/projects/${projectId}/simulate/what-if`, { method: "POST", body: { actions } }),
+  },
+  tcvn: {
+    get: (projectId: string) => request<TcvnPayload>(`/projects/${projectId}/tcvn`),
   },
   stride: {
     matrix: (projectId: string) => request<StrideMatrix>(`/projects/${projectId}/stride`),
@@ -268,6 +321,13 @@ export const api = {
       request<{ flags: Flags }>("/admin/settings", { method: "PUT", body: payload }),
     auditLogs: (params: { action?: string; limit?: number } = {}) => request<{ logs: AuditLog[] }>("/admin/audit-logs", { query: params }),
     health: () => request<HealthPayload>("/health"),
+    knowledge: () => request<KnowledgeState>("/admin/knowledge"),
+    uploadCveCwe: (file: File) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      return request<KnowledgeState>("/admin/knowledge/cve-cwe", { method: "POST", formData: form });
+    },
+    resetCveCwe: () => request<{ deleted: boolean; removed: number; cve_cwe: KnowledgeState["cve_cwe"] }>("/admin/knowledge/cve-cwe", { method: "DELETE" }),
   },
 };
 

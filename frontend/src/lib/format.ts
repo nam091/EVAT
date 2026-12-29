@@ -78,6 +78,7 @@ export const DOMAIN_LABELS: Record<string, string> = {
   NETWORK: "Mạng",
   AD: "Active Directory",
   FLOW: "Luồng dữ liệu",
+  HOST_AUDIT: "Kiểm tra cấu hình host",
 };
 
 export const LAYER_LABELS: Record<string, string> = {
@@ -92,6 +93,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   NETWORK: "Cấu hình mạng",
   AD: "BloodHound AD",
   ARCHITECTURE: "Kiến trúc YAML",
+  HOST_AUDIT: "Kiểm tra cấu hình host",
 };
 
 export const SOURCE_MODE_LABELS: Record<string, string> = {
@@ -101,6 +103,7 @@ export const SOURCE_MODE_LABELS: Record<string, string> = {
   CONFIG: "CONFIG",
   BLOODHOUND: "BLOODHOUND",
   NESSUS: "NESSUS",
+  HOST_AUDIT: "HOST_AUDIT",
 };
 
 export const OUTLIER_REASON_LABELS: Record<string, string> = {
@@ -111,6 +114,7 @@ export const OUTLIER_REASON_LABELS: Record<string, string> = {
   HOST_PATH: "hostPath",
   CROWN_JEWEL: "Crown Jewel / Tier-0",
   ON_ATTACK_PATH: "Nằm trên đường tấn công",
+  EXPLOIT_ON_ATTACK_PATH: "Khai thác trên đường tấn công",
 };
 
 export const STRIDE_LABELS: Record<string, string> = {
@@ -141,13 +145,30 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "ingest.completed": "Nạp dữ liệu",
   "verification.recorded": "Ghi nhận xác minh",
   "verification.deleted": "Xóa xác minh",
+  "verification.bulk_recorded": "Xác minh hàng loạt",
   "flow.provenance_updated": "Cập nhật nguồn gốc luồng",
   "stride.note_saved": "Lưu đánh giá STRIDE",
   "stride.note_cleared": "Xóa đánh giá STRIDE",
+  "evidence.uploaded": "Tải bằng chứng đính kèm",
+  "evidence.deleted": "Xóa bằng chứng đính kèm",
+  "graph.node_overridden": "Manual Override thành phần",
+  "graph.nodes_merged": "Gộp thành phần",
+  "knowledge.override_updated": "Cập nhật kho tri thức",
+  "knowledge.override_deleted": "Khôi phục kho tri thức mặc định",
   "snapshot.created": "Tạo snapshot",
   "ai.advisory_generated": "Gọi AI Advisory",
   "admin.user_created": "Tạo người dùng",
   "admin.user_updated": "Cập nhật người dùng",
+};
+
+export const TCVN_DISCLAIMER = "Ánh xạ tham chiếu kỹ thuật (sơ bộ)";
+
+export const TCVN_LEVEL_COLORS: Record<number, string> = {
+  1: "#93c5fd",
+  2: "#f59e0b",
+  3: "#c2410c",
+  4: "#8b0000",
+  5: "#5b0b0b",
 };
 
 function timeParts(date: Date): Record<string, string> {

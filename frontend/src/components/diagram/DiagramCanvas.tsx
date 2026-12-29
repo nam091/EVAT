@@ -89,13 +89,14 @@ interface NodeShapeProps {
   selected: boolean;
   attackMode: boolean;
   onPath: boolean;
+  whatIfEliminated?: boolean;
   dimmed: boolean;
   onSelect: (id: string) => void;
   onOpenSubdiagram?: (id: string) => void;
   onHover: (id: string | null) => void;
 }
 
-function NodeShape({ layoutNode, selected, attackMode, onPath, dimmed, onSelect, onOpenSubdiagram, onHover }: NodeShapeProps) {
+function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated, dimmed, onSelect, onOpenSubdiagram, onHover }: NodeShapeProps) {
   const { node, x, y, width, height } = layoutNode;
   const label = (node.label || node.display_name || node.name || node.key || "").trim();
   const isCluster = Boolean(node.is_cluster);
@@ -229,6 +230,21 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, dimmed, onSelect,
           pointerEvents="none"
         />
       ) : null}
+      {whatIfEliminated ? (
+        <rect
+          data-what-if-eliminated="true"
+          x={-5}
+          y={-5}
+          width={width + 10}
+          height={height + 10}
+          rx={14}
+          fill="none"
+          stroke="var(--pass)"
+          strokeWidth={1.8}
+          strokeDasharray="6 4"
+          pointerEvents="none"
+        />
+      ) : null}
     </g>
   );
 }
@@ -285,6 +301,8 @@ interface DiagramCanvasProps {
   attackMode: boolean;
   pathNodeIds: Set<string>;
   pathEdgeIds: Set<string>;
+  whatIfEliminatedNodeIds?: Set<string>;
+  whatIfEliminatedEdgeIds?: Set<string>;
   selectedNodeId: string | null;
   selectedEdgeId: string | null;
   onSelectNode: (id: string) => void;
@@ -299,6 +317,8 @@ export function DiagramCanvas({
   attackMode,
   pathNodeIds,
   pathEdgeIds,
+  whatIfEliminatedNodeIds,
+  whatIfEliminatedEdgeIds,
   selectedNodeId,
   selectedEdgeId,
   onSelectNode,
@@ -498,6 +518,7 @@ export function DiagramCanvas({
                 layoutEdge={layoutEdge}
                 attackMode={attackMode}
                 onPath={pathEdgeIds.has(layoutEdge.id)}
+                whatIfEliminated={whatIfEliminatedEdgeIds?.has(layoutEdge.id) ?? false}
                 selected={selectedEdgeId === layoutEdge.id}
                 hovered={hoverEdgeId === layoutEdge.id}
                 hoverNodeId={hoverNodeId}
@@ -519,6 +540,7 @@ export function DiagramCanvas({
                   selected={selectedNodeId === nodeId}
                   attackMode={attackMode}
                   onPath={pathNodeIds.has(nodeId)}
+                  whatIfEliminated={whatIfEliminatedNodeIds?.has(nodeId) ?? false}
                   dimmed={dimmed}
                   onSelect={onSelectNode}
                   onOpenSubdiagram={onOpenSubdiagram}
@@ -591,6 +613,7 @@ function EdgeShape({
   layoutEdge,
   attackMode,
   onPath,
+  whatIfEliminated,
   selected,
   hovered,
   hoverNodeId,
@@ -600,6 +623,7 @@ function EdgeShape({
   layoutEdge: LayoutEdge;
   attackMode: boolean;
   onPath: boolean;
+  whatIfEliminated?: boolean;
   selected: boolean;
   hovered: boolean;
   hoverNodeId: string | null;
@@ -660,6 +684,18 @@ function EdgeShape({
           className="sim-flow-pulse"
           pointerEvents="none"
           data-export-ignore="true"
+        />
+      ) : null}
+      {whatIfEliminated ? (
+        <path
+          data-what-if-eliminated="true"
+          d={d}
+          fill="none"
+          stroke="var(--pass)"
+          strokeWidth={2.2}
+          strokeDasharray="6 5"
+          strokeLinecap="round"
+          pointerEvents="none"
         />
       ) : null}
       <path

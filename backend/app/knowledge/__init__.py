@@ -16,12 +16,21 @@ def cwe_stride_map() -> dict[str, list[str]]:
     return _load("cwe_stride.json")
 
 
-def cve_cwe_map() -> dict[str, list[str]]:
-    return _load("cve_cwe.json")
+def cve_cwe_map(override: dict | None = None) -> dict[str, list[str]]:
+    base = dict(_load("cve_cwe.json"))
+    if isinstance(override, dict):
+        for key, value in override.items():
+            if isinstance(key, str) and isinstance(value, list):
+                base[key.strip().upper()] = value
+    return base
 
 
 def rule_stride_map() -> dict[str, list[str]]:
     return _load("rule_stride.json")
+
+
+def nessus_family_stride_map() -> dict[str, list[str]]:
+    return _load("nessus_family_stride.json")
 
 
 def guided_prompts() -> dict[str, dict[str, list[str]]]:

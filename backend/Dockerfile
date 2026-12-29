@@ -14,7 +14,7 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 
-RUN useradd --create-home --uid 10001 evat && chown -R evat:evat /app
+RUN useradd --create-home --uid 10001 evat && chown -R evat:evat /app && mkdir -p /data/evidences && chown -R evat:evat /data/evidences
 USER evat
 
 EXPOSE 8000

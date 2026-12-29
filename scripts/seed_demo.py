@@ -30,64 +30,85 @@ PROJECT_DESCRIPTION = (
     "Active Directory và dữ liệu trọng yếu. Dữ liệu minh họa lấy từ bộ mẫu trong samples/."
 )
 
-# (finding_ref_id, label for log, status, compensating control, evidence note)
+# Selector-based verification plan: finding_ref_id is stable when present, otherwise match by source/asset/vuln.
 VERIFICATIONS = [
-    (
-        "b5721cd35e392687cf768018",
-        "WEBADMIN — quyền local admin nhiều máy",
-        "MITIGATED_BY_CONTROL",
-        "SEGMENTATION",
-        "Đã cô lập VLAN quản trị và bắt buộc truy cập qua jump host cho tài khoản WEBADMIN; "
-        "xác nhận bằng phiên RDP thử nghiệm từ máy trạm người dùng thông thường (bị từ chối).",
-    ),
-    (
-        "6b0e253fa14387ae907cb6a3",
-        "HELPDESK1 — quyền DCSync",
-        "CONFIRMED",
-        None,
-        "Đã kiểm tra bằng công cụ nội bộ: tài khoản HELPDESK1 vẫn còn quyền GetChanges + "
-        "GetChangesAll trên CORP.EVAT.LOCAL; cần thu hồi quyền trước khi chốt đánh giá.",
-    ),
-    (
-        "daa0a260a373898f46f8ff79",
-        "SVC-SQL — mật khẩu lưu dạng rõ",
-        "MITIGATED_BY_CONTROL",
-        "OTHER",
-        "Đã xoá mật khẩu khỏi trường mô tả tài khoản và luân chuyển qua vault nội bộ; tài khoản "
-        "dịch vụ vẫn đăng nhập được nhiều hệ thống nên cảnh báo di chuyển ngang được giữ nguyên.",
-    ),
-    (
-        "97f147fe3453dbde0f055b53",
-        "api-01 — TLS 1.0",
-        "MITIGATED_BY_CONTROL",
-        "SEGMENTATION",
-        "api-01 chỉ phục vụ nội bộ trong VLAN ứng dụng; firewall chặn mọi truy cập từ Internet. "
-        "Xác nhận bằng rule ACL và quét nmap từ dải ngoài (cổng 443 không phản hồi).",
-    ),
-    (
-        "31c946c4b5f9f39c7e346a4b",
-        "web-03 — TLS 1.0",
-        "FALSE_POSITIVE",
-        None,
-        "Kiểm tra lại bằng openssl s_client: web-03 chỉ bật TLS 1.2 và 1.3; cảnh báo đến từ bản "
-        "scan trước khi vá. Đã đối chiếu cấu hình nginx hiện tại.",
-    ),
-    (
-        "1993aa0423746009c09f69ea",
-        "legacy-admin — namespace chưa có NetworkPolicy",
-        "MITIGATED_BY_CONTROL",
-        "K8S_NETWORK_POLICY",
-        "Đã áp dụng NetworkPolicy default-deny cho namespace default và chỉ mở ingress từ "
-        "ingress-controller; xác nhận bằng kubectl get networkpolicy -n default.",
-    ),
-    (
-        "2b805c24c51593c5b24096a1",
-        "fw-edge — dịch vụ quản trị mở từ vùng không tin cậy",
-        "MITIGATED_BY_CONTROL",
-        "PERIMETER_FIREWALL",
-        "Đã thêm rule chỉ cho phép dải IP quản trị nội bộ truy cập cổng quản trị fw-edge; "
-        "xác nhận bằng kiểm tra kết nối từ Internet (timeout).",
-    ),
+    {
+        "ref_id": "b5721cd35e392687cf768018",
+        "source": "AD",
+        "asset": "WEBADMIN",
+        "vuln_prefix": "EVAT-AD-009",
+        "label": "WEBADMIN — quyền local admin nhiều máy",
+        "status": "MITIGATED_BY_CONTROL",
+        "control": "SEGMENTATION",
+        "note": "Đã cô lập VLAN quản trị và bắt buộc truy cập qua jump host cho tài khoản WEBADMIN; "
+                "xác nhận bằng phiên RDP thử nghiệm từ máy trạm người dùng thông thường (bị từ chối).",
+    },
+    {
+        "ref_id": "6b0e253fa14387ae907cb6a3",
+        "source": "AD",
+        "asset": "HELPDESK1",
+        "vuln_prefix": "EVAT-AD-006",
+        "label": "HELPDESK1 — quyền DCSync",
+        "status": "CONFIRMED",
+        "control": None,
+        "note": "Đã kiểm tra bằng công cụ nội bộ: tài khoản HELPDESK1 vẫn còn quyền GetChanges + "
+                "GetChangesAll trên CORP.EVAT.LOCAL; cần thu hồi quyền trước khi chốt đánh giá.",
+    },
+    {
+        "ref_id": "daa0a260a373898f46f8ff79",
+        "source": "AD",
+        "asset": "SVC-SQL",
+        "vuln_prefix": "EVAT-AD-007",
+        "label": "SVC-SQL — mật khẩu lưu dạng rõ",
+        "status": "MITIGATED_BY_CONTROL",
+        "control": "OTHER",
+        "note": "Đã xoá mật khẩu khỏi trường mô tả tài khoản và luân chuyển qua vault nội bộ; tài khoản "
+                "dịch vụ vẫn đăng nhập được nhiều hệ thống nên cảnh báo di chuyển ngang được giữ nguyên.",
+    },
+    {
+        "ref_id": "97f147fe3453dbde0f055b53",
+        "source": "VA",
+        "asset": "api-01",
+        "vuln_prefix": "NESSUS-104743",
+        "label": "api-01 — TLS 1.0",
+        "status": "MITIGATED_BY_CONTROL",
+        "control": "SEGMENTATION",
+        "note": "api-01 chỉ phục vụ nội bộ trong VLAN ứng dụng; firewall chặn mọi truy cập từ Internet. "
+                "Xác nhận bằng rule ACL và quét nmap từ dải ngoài (cổng 443 không phản hồi).",
+    },
+    {
+        "ref_id": "31c946c4b5f9f39c7e346a4b",
+        "source": "VA",
+        "asset": "web-03",
+        "vuln_prefix": "NESSUS-104743",
+        "label": "web-03 — TLS 1.0",
+        "status": "FALSE_POSITIVE",
+        "control": None,
+        "note": "Kiểm tra lại bằng openssl s_client: web-03 chỉ bật TLS 1.2 và 1.3; cảnh báo đến từ bản "
+                "scan trước khi vá. Đã đối chiếu cấu hình nginx hiện tại.",
+    },
+    {
+        "ref_id": "1993aa0423746009c09f69ea",
+        "source": "K8S",
+        "asset": "legacy-admin",
+        "vuln_prefix": "EVAT-K8S-008",
+        "label": "legacy-admin — namespace chưa có NetworkPolicy",
+        "status": "MITIGATED_BY_CONTROL",
+        "control": "K8S_NETWORK_POLICY",
+        "note": "Đã áp dụng NetworkPolicy default-deny cho namespace default và chỉ mở ingress từ "
+                "ingress-controller; xác nhận bằng kubectl get networkpolicy -n default.",
+    },
+    {
+        "ref_id": "2b805c24c51593c5b24096a1",
+        "source": "NETWORK",
+        "asset": "fw-edge",
+        "vuln_prefix": "EVAT-NET-005",
+        "label": "fw-edge — dịch vụ quản trị mở từ vùng không tin cậy",
+        "status": "MITIGATED_BY_CONTROL",
+        "control": "PERIMETER_FIREWALL",
+        "note": "Đã thêm rule chỉ cho phép dải IP quản trị nội bộ truy cập cổng quản trị fw-edge; "
+                "xác nhận bằng kiểm tra kết nối từ Internet (timeout).",
+    },
 ]
 
 STRIDE_NOTE = (
@@ -170,6 +191,7 @@ def main() -> int:
         ("k8s", ROOT / "samples/k8s/live_snapshot.json", "application/json", {"source_mode": "LIVE_SNAPSHOT"}),
         ("network", ROOT / "samples/network/enterprise-network.yaml", "application/x-yaml", None),
         ("ad", ROOT / "samples/ad/bloodhound.json", "application/json", None),
+        ("host-audit", ROOT / "samples/host_audit/hardeningkitty.json", "application/json", None),
     ]
     for endpoint, path, mime, data in ingest_plan:
         result = upload(client, project_id, endpoint, path, mime, data)
@@ -188,25 +210,53 @@ def main() -> int:
 
     findings = expect(client.get(f"/projects/{project_id}/findings"), "tải danh sách phát hiện")["findings"]
     by_ref = {f["finding_ref_id"]: f for f in findings}
+
+    def match_finding(entry: dict) -> dict | None:
+        if entry.get("ref_id") and entry["ref_id"] in by_ref:
+            return by_ref[entry["ref_id"]]
+        candidates = [
+            f
+            for f in findings
+            if f["source_domain"] == entry["source"]
+            and entry["asset"].lower() in f["asset_name"].lower()
+            and f["vuln_id"].startswith(entry["vuln_prefix"])
+        ]
+        return candidates[0] if candidates else None
+
     verified = 0
-    for ref_id, label, status, control, note in VERIFICATIONS:
-        finding = by_ref.get(ref_id)
+    verified_refs: list[str] = []
+    for entry in VERIFICATIONS:
+        finding = match_finding(entry)
         if finding is None:
-            fail(f"Không tìm thấy phát hiện {ref_id} ({label}) trong dự án vừa nạp")
+            fail(f"Không tìm thấy phát hiện cho {entry['label']} ({entry.get('ref_id')}) trong dự án vừa nạp")
         payload = {
-            "finding_ref_id": ref_id,
-            "status": status,
-            "evidence_note": note,
+            "finding_ref_id": finding["finding_ref_id"],
+            "status": entry["status"],
+            "evidence_note": entry["note"],
         }
-        if control:
-            payload["compensating_control_type"] = control
-        result = expect(client.post(f"/projects/{project_id}/verifications", json=payload), f"xác minh {label}")
+        if entry["control"]:
+            payload["compensating_control_type"] = entry["control"]
+        result = expect(client.post(f"/projects/{project_id}/verifications", json=payload), f"xác minh {entry['label']}")
         verification = result.get("verification") or result
         step(
-            f"Xác minh {label}: {finding['severity']} → {verification.get('residual_severity', '?')} "
-            f"({status}{' / ' + control if control else ''}, {verification.get('effective_exposure', '?')})"
+            f"Xác minh {entry['label']}: {finding['severity']} → {verification.get('residual_severity', '?')} "
+            f"({entry['status']}{' / ' + entry['control'] if entry['control'] else ''}, {verification.get('effective_exposure', '?')})"
         )
+        verified_refs.append(finding["finding_ref_id"])
         verified += 1
+
+    evidence_path = ROOT / "samples/evidence/poc-sample.png"
+    if evidence_path.exists() and verified_refs:
+        with evidence_path.open("rb") as handle:
+            ev_resp = expect(
+                client.post(
+                    f"/projects/{project_id}/evidences",
+                    files={"file": (evidence_path.name, handle, "image/png")},
+                    data={"finding_ref_id": verified_refs[0]},
+                ),
+                "tải bằng chứng mẫu cho phát hiện",
+            )
+        step(f"Đã gắn bằng chứng ảnh mẫu cho phát hiện {verified_refs[0]}: {ev_resp.get('filename')}")
 
     matrix = expect(client.get(f"/projects/{project_id}/stride"), "tải ma trận STRIDE")
     flow_row = next(
@@ -238,6 +288,18 @@ def main() -> int:
         f"Ghi chú STRIDE thủ công cho luồng '{flow_row['label']}' (S): "
         f"{note_result['cell']['status']} / {note_result['cell']['manual_result']}"
     )
+    assessment_id = note_result["cell"].get("assessment_id")
+    if evidence_path.exists() and assessment_id:
+        with evidence_path.open("rb") as handle:
+            stride_ev = expect(
+                client.post(
+                    f"/projects/{project_id}/evidences",
+                    files={"file": ("stride-proof.png", handle, "image/png")},
+                    data={"stride_assessment_id": assessment_id},
+                ),
+                "tải bằng chứng cho ghi chú STRIDE",
+            )
+        step(f"Đã gắn bằng chứng cho ghi chú STRIDE: {stride_ev.get('filename')}")
 
     retest = expect(
         client.post(f"/projects/{project_id}/snapshots", json={"label": "Retest sau xác minh", "kind": "RETEST"}),
@@ -261,6 +323,8 @@ def main() -> int:
           f"paths_blocked={diff['summary']['paths_blocked']} paths_still_open={diff['summary']['paths_still_open']}")
     print(f"  STRIDE            : {matrix['summary']['auto_cells']} tự động + {note_result['summary']['manual_cells']} thủ công / "
           f"{note_result['summary']['total_cells']} ô (độ phủ {note_result['summary']['coverage_pct']}%)")
+    tcvn = kpi.get("tcvn") or {}
+    print(f"  TCVN 11930        : {tcvn.get('overall', {}).get('status_label', '—')} · {tcvn.get('disclaimer', '—')}")
     print(f"  KPI keys          : {', '.join(sorted(kpi.keys()))}")
     print(f"  URL               : /#/projects (đăng nhập {USERNAME} / {PASSWORD} rồi mở {PROJECT_CODE})")
     return 0

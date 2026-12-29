@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import os
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -14,6 +15,7 @@ os.environ.setdefault("EVAT_MIGRATION_DATABASE_URL", "postgresql+psycopg2://evat
 os.environ.setdefault("EVAT_AUTO_MIGRATE", "false")
 os.environ.setdefault("EVAT_SEED_DEMO_USERS", "true")
 os.environ.setdefault("EVAT_JWT_SECRET", "evat-test-secret")
+os.environ.setdefault("EVAT_EVIDENCE_DIR", str(Path(tempfile.gettempdir()) / "evat-test-evidences"))
 
 BACKEND_DIR = ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
@@ -39,6 +41,8 @@ ALL_TABLES = (
     "stride_assessments",
     "assessment_snapshots",
     "audit_logs",
+    "evidence_attachments",
+    "knowledge_overrides",
 )
 
 

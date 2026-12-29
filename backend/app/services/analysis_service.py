@@ -23,6 +23,9 @@ def node_to_dict(node: GraphNode) -> dict[str, Any]:
         "id": str(node.id),
         "node_key": node.node_key,
         "layer": node.layer,
+        "layers": sorted({str(x).upper() for x in (node.layers or []) if x} | {str(node.layer).upper()}),
+        "manual_overrides": sorted(str(x) for x in (node.manual_overrides or []) if x),
+        "merged_from_keys": sorted(str(x) for x in (node.merged_from_keys or []) if x),
         "kind": node.kind,
         "name": node.name,
         "role_tech": node.role_tech,
@@ -132,6 +135,7 @@ def analyze_project(
         crown_jewel_roles=crown_roles,
     )
     raw_on_path = {key for path in raw_sim["paths"] for key in path["node_keys"]}
+    exploited_keys = {str(f["asset_key"]) for path in raw_sim["paths"] for f in path.get("findings", []) if f.get("asset_key")}
 
     clusters_data = compute_clusters(
         nodes=nodes,
@@ -139,6 +143,7 @@ def analyze_project(
         findings=findings,
         verifications=verifications,
         on_attack_path_keys=raw_on_path,
+        exploited_keys=exploited_keys,
         crown_jewel_roles=crown_roles,
         layers=None,
     )
@@ -151,14 +156,19 @@ def analyze_project(
     display_edges = all_edges
     if layers:
         wanted = {layer.upper() for layer in layers}
-        display_clusters = [c for c in display_clusters if str(c["layer"]).upper() in wanted]
+        display_clusters = [
+            c
+            for c in display_clusters
+            if {str(x).upper() for x in (c.get("layers") or [c["layer"]])} & wanted
+        ]
         kept_ids = {c["id"] for c in display_clusters}
         display_edges = [e for e in display_edges if e["source"] in kept_ids and e["target"] in kept_ids]
     if view == "report":
         display_clusters, display_edges = filter_report_view(display_clusters, display_edges)
 
-    paths = cluster_level_paths(raw_sim["paths"], node_to_cluster, cluster_by_id)
-    choke_clusters = cluster_choke_points(raw_sim, node_to_cluster, cluster_by_id)
+    hidden_zone_keys = clusters_data.get("hidden_zone_keys", set())
+    paths = cluster_level_paths(raw_sim["paths"], node_to_cluster, cluster_by_id, skip_node_keys=hidden_zone_keys)
+    choke_clusters = cluster_choke_points(raw_sim, node_to_cluster, cluster_by_id, skip_node_keys=hidden_zone_keys)
     lint = lint_diagram(display_clusters, display_edges)
 
     layer_counts = {"network": 0, "app_k8s": 0, "ad": 0}
@@ -187,6 +197,8 @@ def analyze_project(
         "raw": data,
         "raw_sim": raw_sim,
         "raw_on_path": raw_on_path,
+        "exploited_keys": exploited_keys,
+        "hidden_zone_keys": hidden_zone_keys,
         "all_clusters": all_clusters,
         "all_edges": all_edges,
         "node_to_cluster": node_to_cluster,
@@ -248,6 +260,7 @@ def build_subdiagram_payload(session: Session, project: Project, cluster_id: str
         findings=raw["findings"],
         verifications=raw["verifications"],
         on_attack_path_keys=analysis["raw_on_path"],
+        exploited_keys=analysis["exploited_keys"],
         crown_jewel_roles=analysis["crown_roles"],
     )
     if sub is None:

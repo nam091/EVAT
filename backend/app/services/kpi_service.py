@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models import AssessmentSnapshot, Project
 from app.services.analysis_service import analyze_project
 from app.services.snapshot_service import _state_payload
+from app.services.tcvn_service import build_tcvn_summary
 from app.services.verification_service import build_summary, list_findings_with_verification
 
 
@@ -15,6 +16,7 @@ def build_kpi(session: Session, project: Project) -> dict[str, Any]:
     listing = list_findings_with_verification(session, project)
     summary = listing["summary"]
     analysis = analyze_project(session, project)
+    tcvn = build_tcvn_summary(session, project, listing)
     raw_sim = analysis["raw_sim"]
     snapshots = session.scalars(
         select(AssessmentSnapshot).where(AssessmentSnapshot.project_id == project.id).order_by(AssessmentSnapshot.created_at.desc())
@@ -56,6 +58,7 @@ def build_kpi(session: Session, project: Project) -> dict[str, Any]:
             "outliers": sum(1 for c in analysis["clusters"] if c.get("outlier")),
             "crown_jewels": sum(1 for c in analysis["clusters"] if c.get("is_crown_jewel")),
         },
+        "tcvn": tcvn,
         "snapshots": {
             "count": len(snapshots),
             "latest_baseline": {

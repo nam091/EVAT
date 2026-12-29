@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 from app.core.errors import ApiError
 from app.engines.common import STRIDE_ORDER, max_severity
 from app.knowledge import guided_prompts
-from app.models import STRIDE_CATEGORIES, STRIDE_TARGET_TYPES, Project, StrideAssessment, User
+from app.models import STRIDE_CATEGORIES, STRIDE_TARGET_TYPES, EvidenceAttachment, Project, StrideAssessment, User
 from app.services.analysis_service import analyze_project
 from app.services.audit_service import write_audit
+from app.services.evidence_service import serialize_evidence
 from app.services.ingest_service import ensure_project_writable
 
 
@@ -30,6 +31,12 @@ def build_stride_matrix(session: Session, project: Project) -> dict[str, Any]:
     verif_by_ref = {v["finding_ref_id"]: v for v in raw["verifications"]}
     manual_rows = session.scalars(select(StrideAssessment).where(StrideAssessment.project_id == project.id)).all()
     manual_map = {(row.target_type, row.target_key, row.stride_category): row for row in manual_rows}
+    evidence_by_stride: dict[str, list[dict[str, Any]]] = {}
+    for evidence in session.scalars(
+        select(EvidenceAttachment).where(EvidenceAttachment.project_id == project.id).order_by(EvidenceAttachment.created_at.desc())
+    ).all():
+        if evidence.stride_assessment_id:
+            evidence_by_stride.setdefault(str(evidence.stride_assessment_id), []).append(serialize_evidence(evidence))
     prompts = guided_prompts()
 
     findings_by_asset: dict[str, list[dict[str, Any]]] = {}
@@ -65,6 +72,8 @@ def build_stride_matrix(session: Session, project: Project) -> dict[str, Any]:
             "manual_note": note,
             "manual_result": manual.manual_result if manual else None,
             "manual_updated_at": manual.updated_at.isoformat() if manual and manual.updated_at else None,
+            "assessment_id": str(manual.id) if manual else None,
+            "evidences": evidence_by_stride.get(str(manual.id), []) if manual else [],
             "status": status,
             "guided_prompts": prompts.get(element, {}).get(category, []),
         }
@@ -105,6 +114,7 @@ def build_stride_matrix(session: Session, project: Project) -> dict[str, Any]:
                 "sublabel": f"{cluster['trust_boundary']} · {cluster['member_count']} thành phần",
                 "kind": cluster["kind"],
                 "layer": cluster["layer"],
+                "layers": sorted({str(x).upper() for x in (cluster.get("layers") or [cluster.get("layer")]) if x}),
                 "trust_boundary": cluster["trust_boundary"],
                 "severity": cluster["severity"],
                 "is_crown_jewel": cluster["is_crown_jewel"],
@@ -199,6 +209,9 @@ def build_stride_matrix(session: Session, project: Project) -> dict[str, Any]:
                 "sublabel": f"{edge['label']} · {edge['provenance']} · {'Cắt biên' if boundary else 'Khác miền cách ly'}",
                 "kind": "FLOW",
                 "layer": edge["layer"],
+                "layers": sorted(
+                    {str(x).upper() for x in ([edge.get("layer")] + list(src_cluster.get("layers") or []) + list(dst_cluster.get("layers") or [])) if x}
+                ),
                 "trust_boundary": f"{src_cluster['trust_boundary']} → {dst_cluster['trust_boundary']}",
                 "severity": "MEDIUM" if signal_count else "LOW",
                 "is_crown_jewel": bool(src_cluster.get("is_crown_jewel") or dst_cluster.get("is_crown_jewel")),
@@ -260,6 +273,20 @@ def save_stride_note(session: Session, project: Project, user: User, payload: di
     )
     if not note:
         if existing is not None:
+            evidence_count = len(
+                session.scalars(
+                    select(EvidenceAttachment.id).where(
+                        EvidenceAttachment.project_id == project.id,
+                        EvidenceAttachment.stride_assessment_id == existing.id,
+                    )
+                ).all()
+            )
+            if evidence_count:
+                raise ApiError(
+                    409,
+                    "STRIDE_NOTE_HAS_EVIDENCE",
+                    "Ghi chú STRIDE đã có bằng chứng đính kèm; hãy xóa bằng chứng trước khi xóa ghi chú.",
+                )
             session.delete(existing)
             session.flush()
         write_audit(session, tenant_id=project.tenant_id, project_id=project.id, actor=user, action="stride.note_cleared", target_type="stride", target_id=f"{target_type}:{target_key}:{category}", detail={"category": category})

@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
+  BookOpen,
   Bot,
   CheckCircle2,
   Database,
   FileClock,
+  FileJson2,
   Lock,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
+  Upload,
   XCircle,
 } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
@@ -23,7 +27,7 @@ import {
   VERIFICATION_STATUS_LABELS,
   formatDateTime,
 } from "../lib/format";
-import type { AdminUser, AuditLog, Flags, HealthPayload, Role } from "../lib/types";
+import type { AdminUser, AuditLog, Flags, HealthPayload, KnowledgeState, Role } from "../lib/types";
 import { useAuthStore } from "../stores/auth";
 import { toast } from "../stores/toast";
 import {
@@ -63,6 +67,9 @@ const TARGET_TYPE_LABELS: Record<string, string> = {
   stride: "Đánh giá STRIDE",
   assessment_snapshot: "Snapshot",
   graph_edge: "Luồng dữ liệu",
+  graph_node: "Thành phần đồ thị",
+  evidence_attachment: "Bằng chứng đính kèm",
+  knowledge_override: "Kho tri thức nội bộ",
 };
 
 const PROJECT_FIELD_LABELS: Record<string, string> = {
@@ -117,6 +124,20 @@ function auditSummary(log: AuditLog): string {
       return `Xác minh phát hiện: ${labelOf(VERIFICATION_STATUS_LABELS, pick("status")[0])} → tồn dư ${labelOf(SEVERITY_LABELS, pick("residual_severity")[0])}`;
     case "verification.deleted":
       return `Xóa xác minh (${labelOf(VERIFICATION_STATUS_LABELS, pick("status")[0])})`;
+    case "verification.bulk_recorded":
+      return `Xác minh hàng loạt ${pick("count")[0] ?? 0} phát hiện · ${labelOf(VERIFICATION_STATUS_LABELS, pick("status")[0])}`;
+    case "evidence.uploaded":
+      return `Tải bằng chứng ${pick("filename")[0] ?? ""} (${pick("size_bytes")[0] ?? 0} bytes)`;
+    case "evidence.deleted":
+      return `Xóa bằng chứng ${pick("filename")[0] ?? ""}`;
+    case "graph.node_overridden":
+      return `Manual Override thành phần: ${Array.isArray(d.changes) ? (d.changes as string[]).join(", ") : "—"}`;
+    case "graph.nodes_merged":
+      return `Gộp ${pick("source_key")[0] ?? ""} vào ${pick("target_key")[0] ?? ""}`;
+    case "knowledge.override_updated":
+      return `Cập nhật kho CVE→CWE từ ${pick("filename")[0] ?? ""} (${pick("entry_count")[0] ?? 0} bản ghi)`;
+    case "knowledge.override_deleted":
+      return `Khôi phục kho CVE→CWE mặc định (${pick("removed")[0] ?? 0} bản ghi override)`;
     case "flow.provenance_updated": {
       const action = pick("action")[0];
       const actionLabel = action === "CONFIRM" ? "Xác nhận" : action === "DISMISS" ? "Bỏ" : action === "REOPEN" ? "Mở lại" : String(action ?? "Cập nhật");
@@ -374,6 +395,10 @@ export function AdminPage() {
   const [flagBusy, setFlagBusy] = useState<string | null>(null);
   const [version, setVersion] = useState("");
   const [appName, setAppName] = useState("EVAT");
+  const [knowledge, setKnowledge] = useState<KnowledgeState | null>(null);
+  const [knowledgeBusy, setKnowledgeBusy] = useState(false);
+  const [knowledgeFile, setKnowledgeFile] = useState<File | null>(null);
+  const knowledgeInputRef = useRef<HTMLInputElement>(null);
 
   const loadUsers = useCallback(async () => {
     const res = await api.admin.users();
@@ -397,12 +422,18 @@ export function AdminPage() {
     setLoading(true);
     setError(null);
     try {
-      const [usersRes, settingsRes, healthRes] = await Promise.all([api.admin.users(), api.admin.settings(), api.admin.health()]);
+      const [usersRes, settingsRes, healthRes, knowledgeRes] = await Promise.all([
+        api.admin.users(),
+        api.admin.settings(),
+        api.admin.health(),
+        api.admin.knowledge(),
+      ]);
       setUsers(usersRes.users);
       setLocalFlags(settingsRes.flags);
       setVersion(settingsRes.version);
       setAppName(settingsRes.app_name);
       setHealth(healthRes);
+      setKnowledge(knowledgeRes);
       setFlags(settingsRes.flags);
       await loadLogs(actionFilter);
     } catch (err) {
@@ -442,6 +473,40 @@ export function AdminPage() {
     }
   };
 
+  const uploadKnowledge = async () => {
+    if (!knowledgeFile) {
+      toast.warning("Chưa chọn tệp JSON", "Chọn tệp cve_cwe.json hợp lệ trước khi tải lên.");
+      return;
+    }
+    setKnowledgeBusy(true);
+    try {
+      const res = await api.admin.uploadCveCwe(knowledgeFile);
+      setKnowledge(res);
+      setKnowledgeFile(null);
+      if (knowledgeInputRef.current) knowledgeInputRef.current.value = "";
+      toast.success("Đã cập nhật kho tri thức CVE→CWE", `${res.cve_cwe.entry_count} bản ghi · ${res.cve_cwe.cwe_count} CWE`);
+      await loadLogs(actionFilter);
+    } catch (err) {
+      toast.error("Không cập nhật được kho tri thức", errorMessage(err));
+    } finally {
+      setKnowledgeBusy(false);
+    }
+  };
+
+  const resetKnowledge = async () => {
+    setKnowledgeBusy(true);
+    try {
+      const res = await api.admin.resetCveCwe();
+      setKnowledge({ cve_cwe: res.cve_cwe });
+      toast.success("Đã khôi phục kho CVE→CWE mặc định", `Đã xóa ${res.removed} bản ghi override`);
+      await loadLogs(actionFilter);
+    } catch (err) {
+      toast.error("Không khôi phục được kho tri thức", errorMessage(err));
+    } finally {
+      setKnowledgeBusy(false);
+    }
+  };
+
   const actionOptions = useMemo(() => {
     const unique = new Set<string>([...Object.keys(AUDIT_ACTION_LABELS), ...logs.map((l) => l.action)]);
     return Array.from(unique).sort();
@@ -454,7 +519,7 @@ export function AdminPage() {
         subtitle="Quản lý người dùng theo RBAC 4 vai trò, cờ tính năng và theo dõi nhật ký kiểm toán toàn hệ thống."
         meta={
           <span className="text-[11px] text-muted">
-            {appName} v{version || "2.0"} · Tenant: <strong className="text-ink">{user?.tenant_name || "Nội bộ"}</strong>
+            {appName} v{version || "2.1"} · Tenant: <strong className="text-ink">{user?.tenant_name || "Nội bộ"}</strong>
           </span>
         }
         actions={
@@ -754,6 +819,87 @@ export function AdminPage() {
                   ) : (
                     <p className="text-xs text-muted">Không có dữ liệu sức khỏe.</p>
                   )}
+                </CardBody>
+              </Card>
+
+              <Card className="xl:col-span-2" data-testid="knowledge-card">
+                <CardHeader
+                  title="Kho tri thức nội bộ (CVE → CWE)"
+                  subtitle="Cập nhật cục bộ, lưu theo tenant trong knowledge_overrides (RLS FORCE) và ghi audit — không gọi mạng ngoài"
+                  actions={
+                    <Badge tone={knowledge?.cve_cwe.present ? "primary" : "neutral"}>
+                      <BookOpen className="h-3 w-3" aria-hidden />
+                      {knowledge?.cve_cwe.present ? "Đang dùng bản override" : "Bản mặc định đóng gói"}
+                    </Badge>
+                  }
+                />
+                <CardBody className="space-y-3">
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Bản ghi CVE</p>
+                      <p className="mt-0.5 text-[18px] font-semibold tabular-nums text-ink">{knowledge?.cve_cwe.entry_count ?? 0}</p>
+                    </div>
+                    <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Mã CWE</p>
+                      <p className="mt-0.5 text-[18px] font-semibold tabular-nums text-ink">{knowledge?.cve_cwe.cwe_count ?? 0}</p>
+                    </div>
+                    <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Cập nhật gần nhất</p>
+                      <p className="mt-1 text-[11px] font-medium text-ink">
+                        {knowledge?.cve_cwe.present ? formatDateTime(knowledge.cve_cwe.updated_at) : "Chưa có override"}
+                      </p>
+                      {knowledge?.cve_cwe.filename ? <p className="truncate text-[10px] text-muted">{knowledge.cve_cwe.filename}</p> : null}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-subtle bg-canvas/40 px-3 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={knowledgeInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        data-testid="knowledge-file-input"
+                        className="sr-only"
+                        onChange={(event) => setKnowledgeFile(event.target.files?.[0] ?? null)}
+                      />
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<FileJson2 className="h-3.5 w-3.5" />}
+                        onClick={() => knowledgeInputRef.current?.click()}
+                        disabled={knowledgeBusy}
+                      >
+                        Chọn tệp JSON
+                      </Button>
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
+                        {knowledgeFile ? knowledgeFile.name : "Schema: đối tượng JSON ánh xạ \"CVE-YYYY-NNNN\" → [\"CWE-...\", ...], tối đa 2 MB / 5000 bản ghi"}
+                      </span>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon={<Upload className="h-3.5 w-3.5" />}
+                        loading={knowledgeBusy}
+                        disabled={!knowledgeFile}
+                        onClick={() => void uploadKnowledge()}
+                        data-testid="knowledge-upload-button"
+                      >
+                        Tải lên kho tri thức
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<RotateCcw className="h-3.5 w-3.5" />}
+                        loading={knowledgeBusy}
+                        disabled={!knowledge?.cve_cwe.present}
+                        onClick={() => void resetKnowledge()}
+                        data-testid="knowledge-reset-button"
+                      >
+                        Khôi phục mặc định
+                      </Button>
+                    </div>
+                    <p className="mt-2 text-[10px] leading-relaxed text-muted">
+                      Override chỉ áp dụng cho tenant hiện tại và được nạp ưu tiên khi ánh xạ CVE→CWE→STRIDE; tệp sai schema bị từ chối 422 và không làm thay đổi dữ liệu hiện có.
+                    </p>
+                  </div>
                 </CardBody>
               </Card>
             </div>

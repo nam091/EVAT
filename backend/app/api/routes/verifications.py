@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_session, parse_uuid, require_project_reader, require_project_writer
 from app.models import Project, User
-from app.services import project_service, verification_service
+from app.services import bulk_verification_service, project_service, verification_service
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["verifications"])
 
@@ -28,6 +28,18 @@ class VerificationPatch(BaseModel):
     evidence_note: str | None = None
     compensating_control_type: str | None = None
     original_severity: str | None = None
+
+
+class BulkVerificationPayload(BaseModel):
+    finding_ref_ids: list[str] | None = None
+    vuln_id: str | None = None
+    cve: str | None = None
+    source_domain: str | None = None
+    asset_keys: list[str] | None = None
+    status: str
+    evidence_note: str | None = None
+    compensating_control_type: str | None = None
+    evidence_ref: str | None = None
 
 
 class ResidualPreview(BaseModel):
@@ -75,6 +87,17 @@ def verification_summary(project_id: str, user: User = Depends(require_project_r
     project = _project(session, project_id)
     listing = verification_service.list_findings_with_verification(session, project)
     return {"summary": listing["summary"], "total": listing["total"]}
+
+
+@router.post("/verifications/bulk")
+def bulk_upsert_verifications_route(
+    project_id: str,
+    payload: BulkVerificationPayload,
+    user: User = Depends(require_project_writer),
+    session: Session = Depends(get_session),
+):
+    project = _project(session, project_id)
+    return bulk_verification_service.bulk_upsert_verifications(session, project, user, payload.model_dump())
 
 
 @router.post("/verifications")

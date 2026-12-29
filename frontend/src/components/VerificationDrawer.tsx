@@ -21,6 +21,7 @@ import type {
   VerificationStatus,
 } from "../lib/types";
 import { toast } from "../stores/toast";
+import { EvidencePanel } from "../features/evidence";
 import {
   Badge,
   Button,
@@ -309,6 +310,16 @@ export function VerificationDrawer({
           <div>
             <SectionTitle>Bằng chứng thô</SectionTitle>
             <EvidenceView evidence={finding.evidence} />
+          </div>
+
+          <div className="border-t border-subtle pt-4">
+            <EvidencePanel
+              projectId={project.id}
+              findingRefId={finding.finding_ref_id}
+              canWrite={!readOnly}
+              finalized={project.status === "FINALIZED"}
+              onChanged={() => void onSaved()}
+            />
           </div>
 
           {existing ? (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Boundary, GraphEdge, GraphNode } from "../types";
-import { buildDiagramLayout } from "./layout";
+import { FRAME_HEADER, buildDiagramLayout, getFrameHeader } from "./layout";
 import { fitToView } from "./elkGeometry";
 import { measureTextWidth, truncateToWidth } from "./text";
 
@@ -121,6 +121,53 @@ describe("diagram layout", () => {
     const layout = await buildDiagramLayout({ nodes, edges, boundaries });
     const fit = fitToView(1364, 880, layout.bounds, { padding: 28, maxAutoZoom: 1 });
     expect(fit.scale).toBeGreaterThanOrEqual(0.7);
+  });
+
+  it("keeps frame header text/badge inside frames and edge labels off frame borders and headers", async () => {
+    const longTitleNodes = [
+      node({ id: "a1", label: "Gateway", trust_boundary: "Vùng biên giới bên ngoài có tên rất dài để kiểm tra header" }),
+      node({ id: "a2", label: "Core", trust_boundary: "Vùng lõi dữ liệu nội bộ", layer: "APP_K8S" }),
+    ];
+    const longTitleEdges = [edge("e1", "a1", "a2", "HTTPS/443", { is_boundary_crossing: true })];
+    const layout = await buildDiagramLayout({ nodes: longTitleNodes, edges: longTitleEdges });
+    const overlap = (
+      a: { x: number; y: number; width: number; height: number },
+      b: { x: number; y: number; width: number; height: number },
+    ) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+    for (const frame of layout.frames) {
+      const header = getFrameHeader(frame);
+      expect(frame.width).toBeGreaterThanOrEqual(header.titleWidth + header.badgeWidth + 24);
+      expect(header.title.endsWith("…")).toBe(false);
+      const titleRect = { x: frame.x + 12, y: frame.y + 7, width: header.titleWidth, height: 19 };
+      const badgeRect = { x: frame.x + frame.width - header.badgeWidth - 10, y: frame.y + 8, width: header.badgeWidth, height: 18 };
+      expect(overlap(titleRect, badgeRect)).toBe(false);
+      expect(titleRect.x + titleRect.width).toBeLessThanOrEqual(frame.x + frame.width);
+      expect(badgeRect.x).toBeGreaterThanOrEqual(frame.x);
+    }
+    for (const layoutEdge of layout.edges) {
+      const labelRect = {
+        x: layoutEdge.labelX - layoutEdge.labelWidth / 2,
+        y: layoutEdge.labelY - layoutEdge.labelHeight / 2,
+        width: layoutEdge.labelWidth,
+        height: layoutEdge.labelHeight,
+      };
+      for (const frame of layout.frames) {
+        const headerRect = { x: frame.x + 4, y: frame.y + 4, width: frame.width - 8, height: FRAME_HEADER - 8 };
+        expect(overlap(labelRect, headerRect)).toBe(false);
+        const gap = 6;
+        const insideBody =
+          labelRect.x >= frame.x + gap &&
+          labelRect.x + labelRect.width <= frame.x + frame.width - gap &&
+          labelRect.y >= frame.y + FRAME_HEADER + gap &&
+          labelRect.y + labelRect.height <= frame.y + frame.height - gap;
+        const outsideFrame =
+          labelRect.x + labelRect.width <= frame.x - gap ||
+          labelRect.x >= frame.x + frame.width + gap ||
+          labelRect.y + labelRect.height <= frame.y - gap ||
+          labelRect.y >= frame.y + frame.height + gap;
+        expect(insideBody || outsideFrame).toBe(true);
+      }
+    }
   });
 
   it("marks inferred flows in the display label", async () => {

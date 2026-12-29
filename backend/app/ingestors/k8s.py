@@ -929,3 +929,15 @@ def ingest_k8s(writer: IngestWriter, data: bytes, filename: str, requested_mode:
         "ingresses": len(ingresses),
         "namespaces": sorted({w["ns"] for w in workloads} | namespaces_seen),
     }
+
+
+def detect(data: bytes, filename: str) -> bool:
+    lower = str(filename or "").lower()
+    if lower.endswith((".yaml", ".yml", ".json")):
+        text = (data or b"")[:6000].decode("utf-8", errors="ignore")
+        return any(token in text for token in ("apiVersion:", '"apiVersion"', "kind: Deployment", "kind: Pod", "kind: Service"))
+    return False
+
+
+def ingest(data: bytes, filename: str, writer) -> dict[str, Any]:
+    return ingest_k8s(writer, data, filename, getattr(writer, "requested_source_mode", "auto") or "auto")

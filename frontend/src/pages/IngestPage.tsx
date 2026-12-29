@@ -25,7 +25,7 @@ import { useProjectStore } from "../stores/project";
 import { toast } from "../stores/toast";
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, ErrorBanner, InfoNote, LoadingBlock, PageHeader, Select, StatusBadge } from "../components/ui";
 
-type IngestKind = "nessus" | "k8s" | "network" | "ad" | "architecture";
+type IngestKind = "nessus" | "k8s" | "network" | "ad" | "host_audit" | "architecture";
 
 interface SourceDef {
   kind: IngestKind;
@@ -73,6 +73,14 @@ const SOURCES: SourceDef[] = [
     icon: Workflow,
   },
   {
+    kind: "host_audit",
+    title: "Kiểm tra cấu hình host",
+    description: "Nessus Compliance (.nessus) hoặc JSON/CSV kiểm tra hardening (HardeningKitty, Lynis, generic). Điền tín hiệu STRIDE S và R.",
+    accept: ".nessus,.json,.csv",
+    hint: "Tệp .nessus compliance, JSON hoặc CSV kết quả kiểm tra cấu hình",
+    icon: FileJson2,
+  },
+  {
     kind: "architecture",
     title: "Kiến trúc bổ sung (YAML)",
     description: "Thành phần và luồng dữ liệu khai báo thủ công để bổ sung các vùng đồ thị còn thiếu.",
@@ -115,6 +123,11 @@ const STAT_LABELS: Record<string, string> = {
   dcsync_principals: "Principal DCSync",
   nodes: "Nút",
   edges: "Cạnh",
+  unresolved_objects: "Object chưa phân giải",
+  failed_checks: "Kiểm tra thất bại",
+  compliance_checks: "Kiểm tra compliance",
+  passed_checks: "Kiểm tra đạt",
+  hosts_checked: "Host kiểm tra",
 };
 
 function formatStatValue(key: string, value: unknown): string {

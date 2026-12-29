@@ -1,0 +1,34 @@
+{
+  "hostname": "app-api-host",
+  "fqdn": "app-api-host.lab.example",
+  "ip": "198.51.100.98",
+  "os": "Windows Server 2022",
+  "checks": [
+    {
+      "id": "HK-001",
+      "name": "Ensure Windows Firewall is enabled for all profiles",
+      "result": "FAIL",
+      "severity": "HIGH",
+      "category": "Firewall",
+      "description": "Domain profile firewall is disabled.",
+      "recommendation": "Enable Windows Defender Firewall for Domain, Private and Public profiles."
+    },
+    {
+      "id": "HK-002",
+      "name": "Ensure audit log retention is at least 180 days",
+      "result": "FAIL",
+      "severity": "MEDIUM",
+      "category": "Audit",
+      "description": "Security log retention is configured to 30 days.",
+      "recommendation": "Increase log retention and forward events to central SIEM."
+    },
+    {
+      "id": "HK-003",
+      "name": "Ensure local Administrator account is disabled",
+      "result": "PASS",
+      "severity": "MEDIUM",
+      "category": "Account",
+      "description": "Built-in Administrator is disabled."
+    }
+  ]
+}

@@ -926,3 +926,15 @@ def ingest_ad(writer: IngestWriter, data: bytes, filename: str) -> dict[str, Any
         "domain_controllers": len(domain_controllers),
         "dcsync_principals": len(dcsync_principals),
     }
+
+
+def detect(data: bytes, filename: str) -> bool:
+    lower = str(filename or "").lower()
+    if lower.endswith(".json"):
+        text = (data or b"")[:6000].decode("utf-8", errors="ignore")
+        return any(token in text for token in ('"domains"', '"computers"', '"groups"', '"users"', "ObjectIdentifier")) and "apiVersion" not in text
+    return False
+
+
+def ingest(data: bytes, filename: str, writer) -> dict[str, Any]:
+    return ingest_ad(writer, data, filename)

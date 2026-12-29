@@ -90,6 +90,7 @@ export interface GraphNode {
   display_name?: string;
   kind: string;
   layer: Layer;
+  layers?: Layer[];
   role_tech: string;
   trust_boundary: string;
   zone?: string;
@@ -107,6 +108,8 @@ export interface GraphNode {
   is_crown_jewel: boolean;
   on_attack_path: boolean;
   is_cluster: boolean;
+  manual_overrides?: string[];
+  merged_from_keys?: string[];
   is_external?: boolean;
   risk_profile_hash?: string;
   attributes?: {
@@ -346,6 +349,20 @@ export interface StrideCellItem {
   kind: string;
 }
 
+export interface EvidenceAttachment {
+  id: string;
+  project_id: string;
+  finding_ref_id: string | null;
+  stride_assessment_id: string | null;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  uploaded_by: string | null;
+  created_at: string | null;
+  content_url: string;
+}
+
 export interface StrideCell {
   category: StrideCategory;
   auto: StrideCellItem[];
@@ -353,6 +370,8 @@ export interface StrideCell {
   manual_note: string;
   manual_result: string | null;
   manual_updated_at: string | null;
+  assessment_id?: string | null;
+  evidences?: EvidenceAttachment[];
   status: "AUTO" | "MANUAL" | "EMPTY";
   guided_prompts: string[];
 }
@@ -364,6 +383,7 @@ export interface StrideRow {
   sublabel: string;
   kind: string;
   layer: Layer;
+  layers?: Layer[];
   trust_boundary: string;
   severity: ResidualSeverity;
   is_crown_jewel: boolean;
@@ -417,6 +437,7 @@ export interface KpiPayload {
     outliers: number;
     crown_jewels: number;
   };
+  tcvn?: TcvnPayload;
   snapshots: {
     count: number;
     latest_baseline: { id: string; label: string; created_at: string | null; summary: { findings?: number; paths?: number; critical_high?: number } } | null;
@@ -492,6 +513,137 @@ export interface AuditLog {
   target_id: string;
   detail: Record<string, unknown>;
   created_at: string | null;
+}
+
+export interface TcvnGroup {
+  id: string;
+  name: string;
+  requirement: string;
+  total: number;
+  unresolved: number;
+  high_critical: number;
+  critical: number;
+  high: number;
+  medium: number;
+  low_info: number;
+  residual_risk_score: number;
+  status: "COMPLIANT" | "PARTIAL" | "AT_RISK";
+  status_label: string;
+}
+
+export interface TcvnLevel {
+  level: number;
+  name: string;
+  description: string;
+  unresolved: number;
+}
+
+export interface TcvnPayload {
+  standard: string;
+  title: string;
+  disclaimer: string;
+  groups: TcvnGroup[];
+  levels: TcvnLevel[];
+  overall: {
+    status: "COMPLIANT" | "PARTIAL" | "AT_RISK";
+    status_label: string;
+    total_findings: number;
+    unresolved: number;
+    compliant_groups: number;
+    total_groups: number;
+    unassigned: number;
+    highest_level: number;
+  };
+}
+
+export type WhatIfActionType = "BLOCK_NODE" | "BLOCK_EDGE" | "PATCH_FINDING" | "PATCH_CVE" | "APPLY_CONTROL";
+
+export interface WhatIfAction {
+  type: WhatIfActionType;
+  node_key?: string;
+  edge_key?: string;
+  finding_ref_id?: string;
+  cve?: string;
+  vuln_id?: string;
+  control?: "SEGMENTATION" | "K8S_NETWORK_POLICY";
+  from_boundary?: string;
+  to_boundary?: string;
+}
+
+export interface WhatIfPathSummary {
+  hash: string;
+  cost: number;
+  node_keys: string[];
+  cluster_keys: string[];
+  cluster_labels: string[];
+  display_narrative: string;
+  crown_jewel_key: string | null;
+  crown_jewel_label: string | null;
+  layers: string[];
+  steps: {
+    edge_key: string | null;
+    kind: string | null;
+    label: string | null;
+    protocol: string | null;
+    port: number | null;
+    from_key: string | null;
+    to_key: string | null;
+    edge_reasons: string[];
+  }[];
+}
+
+export interface WhatIfResult {
+  actions: Record<string, unknown>[];
+  changed_counts: { blocked_nodes: number; blocked_edges: number; patched_findings: number; controls_applied: number };
+  paths_before: number;
+  paths_after: number;
+  paths_eliminated: number;
+  eliminated_paths: WhatIfPathSummary[];
+  remaining_paths: WhatIfPathSummary[];
+  new_paths: WhatIfPathSummary[];
+  exposure_reduction_pct: number;
+  crown_jewels_protected: string[];
+  crown_jewels_protected_count: number;
+  crown_jewels_still_exposed: string[];
+  risk_score_before: number;
+  risk_score_after: number;
+  risk_score_reduction_pct: number;
+  new_top_choke_points: { key: string; label: string; type: string; layer?: string; paths_through: number; exposure_reduction_pct: number; is_new?: boolean }[];
+  bypass_detected: boolean;
+  bypass_warning: boolean;
+  message: string;
+}
+
+export interface BulkVerificationPayload {
+  finding_ref_ids: string[];
+  status: VerificationStatus;
+  evidence_note: string;
+  compensating_control_type?: CompensatingControl | null;
+  evidence_ref?: string | null;
+}
+
+export interface BulkVerificationResponse {
+  total: number;
+  created_count: number;
+  updated_count: number;
+  finding_ref_ids: string[];
+  verifications: Verification[];
+  findings: FindingView[];
+  feedback: Feedback;
+}
+
+export interface KnowledgeOverrideState {
+  kind: string;
+  present: boolean;
+  filename: string | null;
+  entry_count: number;
+  cwe_count: number;
+  updated_at: string | null;
+  sample_keys?: string[];
+}
+
+export interface KnowledgeState {
+  cve_cwe: KnowledgeOverrideState;
 }
 
 export interface HealthPayload {

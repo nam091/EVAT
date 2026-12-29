@@ -11,6 +11,12 @@ from app.core.rbac import ALL_ROLES, Role
 from app.core.security import hash_password
 from app.models import AuditLog, Project, User
 from app.services.audit_service import write_audit
+from app.services.knowledge_service import (  # noqa: F401
+    delete_cve_cwe_override,
+    get_knowledge_state,
+    serialize_knowledge_override,
+    upload_cve_cwe_override,
+)
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,40}$")
 

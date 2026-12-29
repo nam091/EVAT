@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, FileSpreadsheet, FilterX, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { FileJson2, FileSpreadsheet, FilterX, RefreshCw, Search, ShieldAlert, Workflow } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { CONTROL_LABELS, DOMAIN_LABELS, EXPOSURE_LABELS, SEVERITY_LABELS, STRIDE_LABELS, STRIDE_NAMES_VI, VERIFICATION_STATUS_LABELS } from "../lib/format";
 import type { FindingView, Project, VerificationStatus, VerificationSummary } from "../lib/types";
@@ -8,6 +8,8 @@ import { toast } from "../stores/toast";
 import { KpiLayers } from "../components/KpiLayers";
 import { Badge, Button, Card, EmptyState, ErrorBanner, InfoNote, LoadingBlock, PageHeader, Select, SeverityBadge, VerificationBadge } from "../components/ui";
 import { VerificationDrawer } from "../components/VerificationDrawer";
+import { ExportMenu } from "../features/export";
+import { BulkVerifyBar } from "../features/bulk-verify";
 
 export function VerificationsPage({ project }: { project: Project }) {
   const user = useAuthStore((s) => s.user);
@@ -22,7 +24,8 @@ export function VerificationsPage({ project }: { project: Project }) {
   const [statusFilter, setStatusFilter] = useState("");
   const [severityFilter, setSeverityFilter] = useState("");
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
-  const [exporting, setExporting] = useState<"json" | "xlsx" | null>(null);
+  const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
+  const [exporting, setExporting] = useState<"json" | "xlsx" | "drawio" | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,19 +69,74 @@ export function VerificationsPage({ project }: { project: Project }) {
   };
 
   const selected = selectedRef ? findings.find((f) => f.finding_ref_id === selectedRef) ?? null : null;
+  const selectedFindings = useMemo(() => findings.filter((f) => selectedRefs.has(f.finding_ref_id)), [findings, selectedRefs]);
+  const canBulk = canWrite && project.status !== "FINALIZED";
+  const allFilteredSelected = filtered.length > 0 && filtered.every((f) => selectedRefs.has(f.finding_ref_id));
 
-  const exportFile = async (kind: "json" | "xlsx") => {
+  const toggleRef = (ref: string) => {
+    setSelectedRefs((prev) => {
+      const next = new Set(prev);
+      if (next.has(ref)) next.delete(ref);
+      else next.add(ref);
+      return next;
+    });
+  };
+
+  const toggleAllFiltered = () => {
+    setSelectedRefs((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const finding of filtered) next.delete(finding.finding_ref_id);
+      } else {
+        for (const finding of filtered) next.add(finding.finding_ref_id);
+      }
+      return next;
+    });
+  };
+
+  const exportFile = async (kind: "json" | "xlsx" | "drawio") => {
     setExporting(kind);
     try {
       if (kind === "json") await api.overview.exportFindingsJson(project.id, `evat-${project.code}-findings.json`);
-      else await api.overview.exportFindingsXlsx(project.id, `evat-${project.code}-findings.xlsx`);
-      toast.success("Đã xuất báo cáo", `Tệp evat-${project.code}-findings.${kind}`);
+      else if (kind === "xlsx") await api.overview.exportFindingsXlsx(project.id, `evat-${project.code}-findings.xlsx`);
+      else await api.overview.exportDrawio(project.id, `evat-${project.code}-diagram.drawio`);
+      toast.success("Đã xuất báo cáo", `Tệp evat-${project.code}-${kind === "drawio" ? "diagram.drawio" : `findings.${kind}`}`);
     } catch (err) {
       toast.error("Không xuất được báo cáo", errorMessage(err));
     } finally {
       setExporting(null);
     }
   };
+
+  const exportItems = [
+    {
+      key: "json",
+      label: "JSON chuẩn hóa",
+      hint: "findings.json",
+      icon: <FileJson2 className="h-3.5 w-3.5" />,
+      testId: "export-json",
+      onClick: () => void exportFile("json"),
+      disabled: exporting !== null,
+    },
+    {
+      key: "xlsx",
+      label: "Excel 3 lớp (.xlsx)",
+      hint: "Tổng hợp, STRIDE, TCVN, đường tấn công",
+      icon: <FileSpreadsheet className="h-3.5 w-3.5" />,
+      testId: "export-xlsx",
+      onClick: () => void exportFile("xlsx"),
+      disabled: exporting !== null,
+    },
+    {
+      key: "drawio",
+      label: "Sơ đồ Draw.io",
+      hint: "diagram.drawio",
+      icon: <Workflow className="h-3.5 w-3.5" />,
+      testId: "export-drawio",
+      onClick: () => void exportFile("drawio"),
+      disabled: exporting !== null,
+    },
+  ];
 
   return (
     <div>
@@ -97,12 +155,7 @@ export function VerificationsPage({ project }: { project: Project }) {
             <Button variant="secondary" size="sm" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => void load()} disabled={loading}>
               Tải lại
             </Button>
-            <Button variant="secondary" size="sm" icon={<Download className="h-3.5 w-3.5" />} loading={exporting === "json"} onClick={() => void exportFile("json")} data-testid="export-json">
-              Xuất JSON
-            </Button>
-            <Button variant="secondary" size="sm" icon={<FileSpreadsheet className="h-3.5 w-3.5" />} loading={exporting === "xlsx"} onClick={() => void exportFile("xlsx")} data-testid="export-xlsx">
-              Xuất Excel
-            </Button>
+            <ExportMenu items={exportItems} disabled={exporting !== null} />
           </>
         }
       />
@@ -143,6 +196,7 @@ export function VerificationsPage({ project }: { project: Project }) {
                 <option value="K8S">Kubernetes</option>
                 <option value="NETWORK">Mạng</option>
                 <option value="AD">Active Directory</option>
+                <option value="HOST_AUDIT">Kiểm tra cấu hình host</option>
               </Select>
               <Select aria-label="Lọc theo trạng thái xác minh" className="w-[210px]" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} data-testid="findings-filter-status">
                 <option value="">Mọi trạng thái xác minh</option>
@@ -187,6 +241,19 @@ export function VerificationsPage({ project }: { project: Project }) {
                 <table className="evat-table" data-testid="findings-table">
                   <thead>
                     <tr>
+                      {canBulk ? (
+                        <th className="w-8">
+                          <input
+                            type="checkbox"
+                            checked={allFilteredSelected}
+                            onChange={toggleAllFiltered}
+                            onClick={(event) => event.stopPropagation()}
+                            aria-label="Chọn tất cả phát hiện đang hiển thị"
+                            data-testid="findings-select-all"
+                            className="h-3.5 w-3.5 accent-[var(--primary)]"
+                          />
+                        </th>
+                      ) : null}
                       <th>Phát hiện</th>
                       <th>Tài sản</th>
                       <th>Mức gốc</th>
@@ -201,13 +268,26 @@ export function VerificationsPage({ project }: { project: Project }) {
                         key={finding.finding_ref_id}
                         data-finding-ref={finding.finding_ref_id}
                         data-domain={finding.source_domain}
-                        className="cursor-pointer"
+                        data-selected={selectedRefs.has(finding.finding_ref_id) ? "true" : "false"}
+                        className={selectedRefs.has(finding.finding_ref_id) ? "cursor-pointer bg-primary/5" : "cursor-pointer"}
                         onClick={() => setSelectedRef(finding.finding_ref_id)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") setSelectedRef(finding.finding_ref_id);
                         }}
                         tabIndex={0}
                       >
+                        {canBulk ? (
+                          <td onClick={(event) => event.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={selectedRefs.has(finding.finding_ref_id)}
+                              onChange={() => toggleRef(finding.finding_ref_id)}
+                              aria-label={`Chọn phát hiện ${finding.title}`}
+                              data-testid={`finding-checkbox-${finding.finding_ref_id}`}
+                              className="h-3.5 w-3.5 accent-[var(--primary)]"
+                            />
+                          </td>
+                        ) : null}
                         <td className="max-w-[430px]">
                           <p className="font-medium text-ink">{finding.title}</p>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -281,6 +361,20 @@ export function VerificationsPage({ project }: { project: Project }) {
           canWrite={canWrite}
           onClose={() => setSelectedRef(null)}
           onSaved={async () => {
+            await load();
+          }}
+        />
+      ) : null}
+
+      {canBulk && selectedFindings.length > 0 ? (
+        <BulkVerifyBar
+          project={project}
+          selected={selectedFindings}
+          allFiltered={filtered}
+          canWrite={canWrite}
+          onSelectRefs={(refs) => setSelectedRefs(new Set(refs))}
+          onClear={() => setSelectedRefs(new Set())}
+          onDone={async () => {
             await load();
           }}
         />

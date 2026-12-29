@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_session, parse_uuid, require_project_reader, require_project_writer
 from app.core.errors import ApiError, fail
 from app.models import GraphEdge, Project, User
-from app.services import analysis_service, project_service
+from app.services import analysis_service, graph_override_service, project_service
 from app.services.audit_service import write_audit
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["graph"])
@@ -110,3 +110,38 @@ def update_flow_provenance(
         detail={"action": action, "changes": changes, "note": payload.note},
     )
     return {"updated": len(edges), "action": action, "changes": changes}
+
+
+class NodeOverridePayload(BaseModel):
+    is_crown_jewel: bool | None = None
+    crown_jewel_reason: str | None = None
+    trust_boundary: str | None = None
+    zone: str | None = None
+
+
+class MergeNodesPayload(BaseModel):
+    source_key: str
+    target_key: str
+
+
+@router.patch("/graph/nodes/{node_key:path}")
+def override_graph_node(
+    project_id: str,
+    node_key: str,
+    payload: NodeOverridePayload,
+    user: User = Depends(require_project_writer),
+    session: Session = Depends(get_session),
+):
+    project = _project(session, project_id)
+    return graph_override_service.override_node(session, project, user, node_key, payload.model_dump(exclude_unset=True))
+
+
+@router.post("/graph/merge-nodes")
+def merge_graph_nodes(
+    project_id: str,
+    payload: MergeNodesPayload,
+    user: User = Depends(require_project_writer),
+    session: Session = Depends(get_session),
+):
+    project = _project(session, project_id)
+    return graph_override_service.merge_nodes(session, project, user, payload.model_dump())

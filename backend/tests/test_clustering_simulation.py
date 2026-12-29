@@ -64,12 +64,14 @@ def test_security_equivalence_clustering_and_outlier_breakout():
     again = compute_clusters(nodes=nodes, edges=[], findings=findings, verifications=[], crown_jewel_roles=["Database"])
     assert [(c["id"], c["label"]) for c in result["clusters"]] == [(c["id"], c["label"]) for c in again["clusters"]]
 
-    # Verification removing the critical CVE flag lets web-1 rejoin the equivalence cluster.
+    # Verification removing the critical CVE flag lets web-1 rejoin the equivalence cluster (now ×4).
     verifications = [{"finding_ref_id": "f-crit", "status": "FALSE_POSITIVE", "residual_severity": "NONE", "effective_exposure": "NOT_APPLICABLE", "lateral_movement_warning": False}]
     mitigated = compute_clusters(nodes=nodes, edges=[], findings=findings, verifications=verifications, crown_jewel_roles=["Database"])
     labels = {c["label"]: c for c in mitigated["clusters"]}
-    assert labels["web-1"]["outlier"] is False
-    assert labels["Web Server ×3"]["member_count"] == 3
+    assert "web-1" not in labels
+    assert labels["Web Server ×4"]["member_count"] == 4
+    assert labels["Web Server ×4"]["outlier"] is False
+    assert "web-1" in labels["Web Server ×4"]["member_keys"]
 
 
 def test_privileged_host_network_and_attack_path_nodes_never_merge():
@@ -80,11 +82,19 @@ def test_privileged_host_network_and_attack_path_nodes_never_merge():
         _node("p4"),
     ]
     findings = [_finding("f1", "p1", "HIGH", {"privileged": True}), _finding("f2", "p2", "HIGH", {"host_network": True}), _finding("f3", "p3", "LOW")]
-    result = compute_clusters(nodes=nodes, edges=[], findings=findings, verifications=[], on_attack_path_keys={"p4"}, crown_jewel_roles=[])
+    # Being merely on a path no longer breaks out a node; only an actually exploited asset on a path does.
+    transit = compute_clusters(nodes=nodes, edges=[], findings=findings, verifications=[], on_attack_path_keys={"p4"}, crown_jewel_roles=[])
+    transit_labels = {c["label"]: c for c in transit["clusters"]}
+    assert "Web Server ×2" in transit_labels and "p3" in transit_labels["Web Server ×2"]["member_keys"] and "p4" in transit_labels["Web Server ×2"]["member_keys"]
+    assert transit_labels["Web Server ×2"]["outlier"] is False
+
+    result = compute_clusters(
+        nodes=nodes, edges=[], findings=findings, verifications=[], on_attack_path_keys={"p4"}, exploited_keys={"p4"}, crown_jewel_roles=[]
+    )
     clusters = {c["label"]: c for c in result["clusters"]}
     assert clusters["p1"]["outlier"] and "PRIVILEGED" in clusters["p1"]["outlier_reasons"]
     assert clusters["p2"]["outlier"] and "HOST_NETWORK" in clusters["p2"]["outlier_reasons"]
-    assert clusters["p4"]["outlier"] and "ON_ATTACK_PATH" in clusters["p4"]["outlier_reasons"]
+    assert clusters["p4"]["outlier"] and "EXPLOIT_ON_ATTACK_PATH" in clusters["p4"]["outlier_reasons"]
     assert all(c["member_count"] == 1 for c in clusters.values())
 
 
@@ -193,7 +203,8 @@ def test_verification_api_matrix_feedback_and_audit(client):
     web_crit = _find(findings, vuln_prefix="NESSUS-155999", asset_contains="web-01")
     web_tls = _find(findings, vuln_prefix="NESSUS-104743", asset_contains="web-01")
     assert web_crit["severity"] == "CRITICAL" and web_crit["lateral_movement_warning"] is True
-    assert db_finding["lateral_movement_warning"] is False
+    # Fix 4: HIGH+ finding on a Crown Jewel node raises lateral movement warning dynamically.
+    assert db_finding["severity"] == "HIGH" and db_finding["lateral_movement_warning"] is True
 
     # 422 business validation
     assert client.post(f"/api/v1/projects/{pid}/verifications", headers=lead, json={"finding_ref_id": db_finding["finding_ref_id"], "status": "MITIGATED_BY_CONTROL", "evidence_note": "Có firewall"}).status_code == 422
@@ -216,9 +227,9 @@ def test_verification_api_matrix_feedback_and_audit(client):
     assert saved.status_code == 200, saved.text
     body = saved.json()
     assert body["verification"]["original_severity"] == "HIGH"
-    assert body["verification"]["residual_severity"] == "MEDIUM"
+    assert body["verification"]["residual_severity"] == "HIGH"
     assert body["verification"]["effective_exposure"] == "FILTERED_INTERNAL"
-    assert body["verification"]["lateral_movement_warning"] is False
+    assert body["verification"]["lateral_movement_warning"] is True
     verification_id = body["verification"]["id"]
 
     # Strong isolation on a non-lateral finding drops 2 steps.
@@ -228,11 +239,11 @@ def test_verification_api_matrix_feedback_and_audit(client):
         json={"compensating_control_type": "SEGMENTATION", "evidence_note": "Đã tách VLAN riêng cho DB, kiểm chứng lại."},
     )
     assert patched.status_code == 200, patched.text
-    assert patched.json()["verification"]["residual_severity"] == "LOW"
-    assert patched.json()["verification"]["effective_exposure"] == "ISOLATED"
-    assert patched.json()["verification"]["lateral_movement_warning"] is False
+    assert patched.json()["verification"]["residual_severity"] == "MEDIUM"
+    assert patched.json()["verification"]["effective_exposure"] == "FILTERED_INTERNAL"
+    assert patched.json()["verification"]["lateral_movement_warning"] is True
 
-    # Editing keeps the stored lateral flag: force True in DB, then edit -> stays True and limits mitigation.
+    # Fix 4: editing recomputes lateral warning from current context instead of trusting the stale stored flag.
     from sqlalchemy import select
 
     from app.core.db import OwnerSessionLocal
@@ -241,14 +252,14 @@ def test_verification_api_matrix_feedback_and_audit(client):
     owner = OwnerSessionLocal()
     try:
         row = owner.scalar(select(FindingVerification).where(FindingVerification.finding_ref_id == db_finding["finding_ref_id"]))
-        row.lateral_movement_warning = True
+        row.lateral_movement_warning = False
         owner.commit()
     finally:
         owner.close()
     edited = client.patch(
         f"/api/v1/projects/{pid}/verifications/{verification_id}",
         headers=lead,
-        json={"compensating_control_type": "SEGMENTATION", "evidence_note": "Sửa ghi chú, giữ nguyên cờ lateral."},
+        json={"compensating_control_type": "SEGMENTATION", "evidence_note": "Sửa ghi chú, tính lại cờ lateral."},
     )
     assert edited.status_code == 200
     assert edited.json()["verification"]["lateral_movement_warning"] is True

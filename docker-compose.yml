@@ -43,6 +43,9 @@ services:
       EVAT_AI_ENDPOINT: ${EVAT_AI_ENDPOINT:-}
       EVAT_AI_API_KEY: ${EVAT_AI_API_KEY:-}
       EVAT_AI_MODEL: ${EVAT_AI_MODEL:-}
+      EVAT_EVIDENCE_DIR: ${EVAT_EVIDENCE_DIR:-/data/evidences}
+    volumes:
+      - evat_evidence:${EVAT_EVIDENCE_DIR:-/data/evidences}
     expose:
       - "8000"
     healthcheck:
@@ -69,6 +72,7 @@ services:
 
 volumes:
   evat_pgdata:
+  evat_evidence:
 
 networks:
   evat_internal:

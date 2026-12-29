@@ -128,10 +128,18 @@ function frameOrderFromBoundaries(boundaries: Boundary[] | undefined, groups: Ma
   return [...ordered, ...rest];
 }
 
+function headerMinWidth(title: string, count: number, isSubdiagram: boolean): number {
+  const badgeText = isSubdiagram ? `${count} thành phần` : `${count} khối`;
+  const badgeWidth = measureTextWidth(badgeText, 9.5, true) + 14;
+  const titleWidth = measureTextWidth(title, 11, true);
+  return Math.ceil(titleWidth + badgeWidth + 40);
+}
+
 function planFrame(key: string, title: string, nodes: GraphNode[], order: number, isSubdiagram: boolean): FramePlan {
   const boxes = nodes.map((node) => measureNodeBox(node));
   const colW = Math.max(...boxes.map((box) => box.width), NODE_MIN_W);
   const count = nodes.length;
+  const minHeaderWidth = headerMinWidth(title, count, isSubdiagram);
   let bestCols = 1;
   let bestScore = Number.POSITIVE_INFINITY;
   const maxCols = Math.min(4, Math.max(1, count));
@@ -148,7 +156,8 @@ function planFrame(key: string, title: string, nodes: GraphNode[], order: number
   }
   if (isSubdiagram) bestCols = Math.min(4, Math.max(1, count));
   const rows = Math.ceil(count / bestCols);
-  const width = 2 * FRAME_PAD + bestCols * colW + (bestCols - 1) * COL_GAP;
+  const gridWidth = 2 * FRAME_PAD + bestCols * colW + (bestCols - 1) * COL_GAP;
+  const width = Math.max(gridWidth, minHeaderWidth);
   const height = FRAME_HEADER + rows * NODE_H + (rows - 1) * ROW_GAP + FRAME_PAD;
   const layers = Array.from(new Set(nodes.map((node) => node.layer)));
   return { key, title, nodes, layers, order, cols: bestCols, rows, colW, width, height };
@@ -875,6 +884,13 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
     tSteps: 11,
     maxPerpendicularSteps: 12,
     bounds: labelBounds,
+    frames: frames.map((frame) => ({
+      x: frame.x,
+      y: frame.y,
+      width: frame.width,
+      height: frame.height,
+      headerHeight: FRAME_HEADER,
+    })),
   });
   const placementByKey = new Map(placements.map((placement) => [placement.key, placement]));
 

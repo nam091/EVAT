@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config version="10.2.0">
+  <devices>
+    <entry name="PA-LAB-FW">
+      <network>
+        <interface>
+          <ethernet>
+            <entry name="ethernet1/1">
+              <layer3>
+                <ip>
+                  <entry name="if1">
+                    <ip-netmask>198.51.100.9/30</ip-netmask>
+                  </entry>
+                </ip>
+              </layer3>
+            </entry>
+            <entry name="ethernet1/2">
+              <layer3>
+                <ip>
+                  <entry name="if2">
+                    <ip-netmask>198.51.100.80/28</ip-netmask>
+                  </entry>
+                </ip>
+              </layer3>
+            </entry>
+            <entry name="ethernet1/3">
+              <layer3>
+                <ip>
+                  <entry name="if3">
+                    <ip-netmask>198.51.100.96/28</ip-netmask>
+                  </entry>
+                </ip>
+              </layer3>
+            </entry>
+          </ethernet>
+        </interface>
+        <zone>
+          <entry name="untrust">
+            <network><layer3><member>ethernet1/1</member></layer3></network>
+          </entry>
+          <entry name="dmz">
+            <network><layer3><member>ethernet1/2</member></layer3></network>
+          </entry>
+          <entry name="app">
+            <network><layer3><member>ethernet1/3</member></layer3></network>
+          </entry>
+        </zone>
+      </network>
+      <vsys>
+        <entry name="vsys1">
+          <address>
+            <entry name="dmz-web-net">
+              <ip-netmask>198.51.100.80/28</ip-netmask>
+            </entry>
+            <entry name="app-api-host">
+              <ip-netmask>198.51.100.98/32</ip-netmask>
+            </entry>
+            <entry name="app-db-host">
+              <ip-netmask>198.51.100.99/32</ip-netmask>
+            </entry>
+            <entry name="mgmt-range">
+              <ip-range>198.51.100.110-198.51.100.114</ip-range>
+            </entry>
+          </address>
+          <address-group>
+            <entry name="app-servers">
+              <static><member>app-api-host</member><member>app-db-host</member></static>
+            </entry>
+            <entry name="protected-nets">
+              <static><member>dmz-web-net</member><member>app-servers</member></static>
+            </entry>
+          </address-group>
+          <service>
+            <entry name="svc-app-8443">
+              <protocol><tcp><port>8443</port></tcp></protocol>
+            </entry>
+            <entry name="svc-app-udp">
+              <protocol><udp><port>5353</port></udp></protocol>
+            </entry>
+          </service>
+          <service-group>
+            <entry name="app-service-group">
+              <members>
+                <member>service-https</member>
+                <member>svc-app-8443</member>
+                <member>svc-app-udp</member>
+              </members>
+            </entry>
+          </service-group>
+          <rulebase>
+            <security>
+              <rules>
+                <entry name="untrust-to-dmz-https">
+                  <from><member>untrust</member></from>
+                  <to><member>dmz</member></to>
+                  <source><member>any</member></source>
+                  <destination><member>dmz-web-net</member></destination>
+                  <service><member>service-https</member></service>
+                  <action>allow</action>
+                </entry>
+                <entry name="app-to-app-services">
+                  <from><member>app</member></from>
+                  <to><member>app</member></to>
+                  <source><member>app-servers</member></source>
+                  <destination><member>app-servers</member></destination>
+                  <service><member>app-service-group</member></service>
+                  <action>allow</action>
+                </entry>
+                <entry name="dmz-admin-to-app">
+                  <from><member>dmz</member></from>
+                  <to><member>app</member></to>
+                  <source><member>mgmt-range</member></source>
+                  <destination><member>app-servers</member></destination>
+                  <service><member>service-ssh</member></service>
+                  <action>allow</action>
+                </entry>
+                <entry name="default-deny">
+                  <from><member>any</member></from>
+                  <to><member>any</member></to>
+                  <source><member>any</member></source>
+                  <destination><member>any</member></destination>
+                  <service><member>any</member></service>
+                  <action>deny</action>
+                </entry>
+              </rules>
+            </security>
+          </rulebase>
+        </entry>
+      </vsys>
+    </entry>
+  </devices>
+</config>

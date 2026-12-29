@@ -105,6 +105,8 @@ def simulate_attack_paths(
             "edge_key": str(edge.get("edge_key") or edge.get("key") or edge.get("id")),
             "kind": str(edge.get("kind") or "FLOW"),
             "label": str(edge.get("label") or edge.get("kind") or "FLOW"),
+            "protocol": edge.get("protocol"),
+            "port": edge.get("port"),
             "provenance": str(edge.get("provenance") or "OBSERVED").upper(),
             "weight": weight,
             "boundary": bool(edge.get("is_boundary_crossing")),
@@ -121,8 +123,37 @@ def simulate_attack_paths(
         elif kind_upper == "ADMIN_TO":
             # A compromised computer can reuse local-admin credentials to reach the admin principal's other targets.
             adjacency[dst].append({**step, "from_key": dst, "to_key": src, "weight": weight + 1, "kind": "CREDENTIAL_REUSE"})
-    for key in adjacency:
-        adjacency[key].sort(key=lambda s: (s["weight"], s["to_key"], s["edge_key"]))
+    collapsed_adjacency: dict[str, list[dict[str, Any]]] = {}
+    for key, steps in adjacency.items():
+        grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        for step in steps:
+            grouped[(step["to_key"], str(step.get("flow_pair") or ""))].append(step)
+        collapsed: list[dict[str, Any]] = []
+        for _group_key, items in grouped.items():
+            items.sort(key=lambda s: (int(s["weight"]), s["edge_key"], s["kind"]))
+            primary = dict(items[0])
+            reasons: list[dict[str, Any]] = []
+            for item in items:
+                reason = {
+                    "edge_id": item.get("edge_id"),
+                    "edge_key": item.get("edge_key"),
+                    "kind": item.get("kind"),
+                    "label": item.get("label"),
+                    "protocol": item.get("protocol"),
+                    "port": item.get("port"),
+                    "provenance": item.get("provenance"),
+                    "weight": int(item.get("weight") or 0),
+                    "boundary": bool(item.get("boundary")),
+                    "direction": item.get("direction"),
+                }
+                if reason not in reasons:
+                    reasons.append(reason)
+            primary["edge_reasons"] = reasons
+            primary["edge_keys"] = sorted({str(item.get("edge_key")) for item in items})
+            collapsed.append(primary)
+        collapsed.sort(key=lambda s: (int(s["weight"]), s["to_key"], s["edge_key"]))
+        collapsed_adjacency[key] = collapsed
+    adjacency = defaultdict(list, collapsed_adjacency)
 
     def is_transit(key: str) -> bool:
         return str(node_by_key[key].get("kind", "")).upper() in TRANSIT_KINDS
@@ -166,7 +197,7 @@ def simulate_attack_paths(
                     nodes_seq = path_nodes + [nxt]
                     steps_seq = path_steps + [step]
                     path_hash = canonical_hash(
-                        {"nodes": nodes_seq, "edges": [s["edge_key"] for s in steps_seq]}, 24
+                        {"entry": entry, "nodes": nodes_seq, "crown": nxt}, 24
                     )
                     layers = sorted({str(node_by_key[k].get("layer", "")) for k in nodes_seq if node_by_key[k].get("layer")})
                     exploited = [
@@ -186,6 +217,7 @@ def simulate_attack_paths(
                             "layers": layers,
                             "crosses_domains": len(layers) > 1,
                             "findings": exploited,
+                            "edge_reasons": [reason for s in steps_seq for reason in s.get("edge_reasons", [])],
                         }
                     )
                     continue
@@ -199,9 +231,11 @@ def simulate_attack_paths(
                     next_required = str(step["flow_pair"])
                 stack.append((nxt, path_nodes + [nxt], path_steps + [step], next_cost, visited | {nxt}, next_required))
 
-    dedup: dict[str, dict[str, Any]] = {}
+    dedup: dict[tuple, dict[str, Any]] = {}
     for path in sorted(raw_paths, key=lambda p: (p["cost"], p["hash"])):
-        dedup.setdefault(path["hash"], path)
+        key = (path["entry_key"], tuple(path["node_keys"]), path["crown_jewel_key"])
+        if key not in dedup or path["cost"] < dedup[key]["cost"]:
+            dedup[key] = path
     paths = list(dedup.values())[:max_paths]
     paths.sort(key=lambda p: (p["cost"], p["hash"]))
 
@@ -281,11 +315,18 @@ def simulate_attack_paths(
     }
 
 
-def cluster_level_paths(paths: list[dict[str, Any]], node_to_cluster: dict[str, str], cluster_by_id: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def cluster_level_paths(
+    paths: list[dict[str, Any]],
+    node_to_cluster: dict[str, str],
+    cluster_by_id: dict[str, dict[str, Any]],
+    *,
+    skip_node_keys: set[str] | None = None,
+) -> list[dict[str, Any]]:
     """Map raw node paths to cluster ids and cluster display labels for the canvas."""
+    skip = skip_node_keys or set()
     result = []
     for path in paths:
-        cluster_keys = [node_to_cluster.get(k, k) for k in path["node_keys"]]
+        cluster_keys = [node_to_cluster.get(k, k) for k in path["node_keys"] if k not in skip]
         collapsed: list[str] = []
         for key in cluster_keys:
             if not collapsed or collapsed[-1] != key:
@@ -302,13 +343,22 @@ def cluster_level_paths(paths: list[dict[str, Any]], node_to_cluster: dict[str, 
     return result
 
 
-def cluster_choke_points(sim: dict[str, Any], node_to_cluster: dict[str, str], cluster_by_id: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def cluster_choke_points(
+    sim: dict[str, Any],
+    node_to_cluster: dict[str, str],
+    cluster_by_id: dict[str, dict[str, Any]],
+    *,
+    skip_node_keys: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    skip = skip_node_keys or set()
     paths = sim.get("paths", [])
     total = len(paths)
     counts: dict[str, int] = defaultdict(int)
     for path in paths:
         seen: set[str] = set()
         for raw_key in path["node_keys"][1:-1]:
+            if raw_key in skip:
+                continue
             cid = node_to_cluster.get(raw_key)
             if cid and cid not in seen:
                 seen.add(cid)

@@ -1,0 +1,263 @@
+{
+  "Web Servers": [
+    "T",
+    "I"
+  ],
+  "Web Application": [
+    "T",
+    "I"
+  ],
+  "Web Servers : CGI abuses": [
+    "T",
+    "E"
+  ],
+  "CGI abuses": [
+    "T",
+    "E"
+  ],
+  "Windows": [
+    "E",
+    "S"
+  ],
+  "Windows : Microsoft Bulletins": [
+    "E",
+    "S"
+  ],
+  "Windows : User management": [
+    "S"
+  ],
+  "Windows : Microsoft Updates": [
+    "E",
+    "T"
+  ],
+  "Microsoft Windows": [
+    "E",
+    "S"
+  ],
+  "Databases": [
+    "T",
+    "I"
+  ],
+  "Database": [
+    "T",
+    "I"
+  ],
+  "MySQL": [
+    "T",
+    "I"
+  ],
+  "Oracle": [
+    "T",
+    "I"
+  ],
+  "PostgreSQL": [
+    "T",
+    "I"
+  ],
+  "SSH": [
+    "S",
+    "I"
+  ],
+  "SSH : Configuration": [
+    "S",
+    "I"
+  ],
+  "FTP": [
+    "I",
+    "S"
+  ],
+  "SMTP problems": [
+    "T",
+    "S"
+  ],
+  "SMTP": [
+    "T",
+    "S"
+  ],
+  "SNMP": [
+    "I",
+    "S"
+  ],
+  "DNS": [
+    "T",
+    "D"
+  ],
+  "Firewalls": [
+    "S",
+    "T"
+  ],
+  "Cisco": [
+    "S",
+    "T"
+  ],
+  "Juniper": [
+    "S",
+    "T"
+  ],
+  "Fortinet": [
+    "S",
+    "T"
+  ],
+  "Palo Alto": [
+    "S",
+    "T"
+  ],
+  "VMware": [
+    "E",
+    "T"
+  ],
+  "VMware ESX": [
+    "E",
+    "T"
+  ],
+  "VMware vCenter": [
+    "E",
+    "T"
+  ],
+  "Kubernetes": [
+    "E",
+    "I"
+  ],
+  "Misc.": [
+    "T"
+  ],
+  "General": [
+    "T"
+  ],
+  "Policy Compliance": [
+    "R",
+    "S"
+  ],
+  "Compliance": [
+    "R",
+    "S"
+  ],
+  "CIS": [
+    "R",
+    "S"
+  ],
+  "RPC": [
+    "E",
+    "T"
+  ],
+  "SMB": [
+    "S",
+    "I"
+  ],
+  "Microsoft SMB": [
+    "S",
+    "I"
+  ],
+  "Active Directory": [
+    "S",
+    "E"
+  ],
+  "Kerberos": [
+    "S"
+  ],
+  "LDAP": [
+    "S",
+    "I"
+  ],
+  "SSL and TLS": [
+    "I",
+    "T"
+  ],
+  "SSL/TLS": [
+    "I",
+    "T"
+  ],
+  "TLS": [
+    "I",
+    "T"
+  ],
+  "OpenSSL": [
+    "I",
+    "T"
+  ],
+  "Apache": [
+    "T",
+    "I"
+  ],
+  "Nginx": [
+    "T",
+    "I"
+  ],
+  "IIS": [
+    "T",
+    "I"
+  ],
+  "Application": [
+    "T",
+    "I"
+  ],
+  "Operating System": [
+    "E",
+    "T"
+  ],
+  "Linux": [
+    "E",
+    "T"
+  ],
+  "Unix": [
+    "E",
+    "T"
+  ],
+  "Cloud": [
+    "S",
+    "I"
+  ],
+  "Virtualization": [
+    "E",
+    "T"
+  ],
+  "Backup": [
+    "I",
+    "T"
+  ],
+  "Logging": [
+    "R"
+  ],
+  "Audit": [
+    "R"
+  ],
+  "Antivirus": [
+    "T"
+  ],
+  "Endpoint": [
+    "T",
+    "E"
+  ],
+  "Containers": [
+    "E",
+    "I"
+  ],
+  "Docker": [
+    "E",
+    "I"
+  ],
+  "Network": [
+    "T",
+    "D"
+  ],
+  "Switch": [
+    "T",
+    "S"
+  ],
+  "Router": [
+    "T",
+    "S"
+  ],
+  "Load Balancer": [
+    "T",
+    "D"
+  ],
+  "VPN": [
+    "S",
+    "I"
+  ],
+  "Remote Services": [
+    "S",
+    "I"
+  ]
+}

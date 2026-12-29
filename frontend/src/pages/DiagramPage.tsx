@@ -6,6 +6,7 @@ import {
   Copy,
   Crown,
   FileImage,
+  FlaskConical,
   FileJson2,
   Image as ImageIcon,
   Maximize2,
@@ -34,6 +35,7 @@ import type {
   LintIssue,
   Project,
   SubdiagramPayload,
+  WhatIfResult,
 } from "../lib/types";
 import { buildDiagramLayout, type DiagramLayout } from "../lib/diagram/layout";
 import { downloadPngReport, downloadSvgReport } from "../lib/diagram/export";
@@ -42,6 +44,8 @@ import { useProjectStore } from "../stores/project";
 import { toast } from "../stores/toast";
 import { DiagramCanvas } from "../components/diagram/DiagramCanvas";
 import { VerificationDrawer } from "../components/VerificationDrawer";
+import { WhatIfDrawer } from "../features/what-if";
+import { GraphOverridePanel } from "../features/graph-override";
 import {
   Badge,
   Button,
@@ -90,6 +94,7 @@ function slugify(text: string): string {
 function NodeDetailDrawer({
   project,
   node,
+  nodes,
   findings,
   findingsLoading,
   findingsError,
@@ -98,9 +103,12 @@ function NodeDetailDrawer({
   onOpenSubdiagram,
   onVerifyFinding,
   onReloadFindings,
+  onOverrideChanged,
+  onMerged,
 }: {
   project: Project;
   node: GraphNode;
+  nodes: GraphNode[];
   findings: FindingView[] | null;
   findingsLoading: boolean;
   findingsError: string | null;
@@ -109,6 +117,8 @@ function NodeDetailDrawer({
   onOpenSubdiagram: (id: string) => void;
   onVerifyFinding: (refId: string) => void;
   onReloadFindings: () => void;
+  onOverrideChanged: () => Promise<void> | void;
+  onMerged: () => void;
 }) {
   const readOnly = !canWrite || project.status === "FINALIZED";
   const nodeFindings = useMemo(() => {
@@ -130,7 +140,7 @@ function NodeDetailDrawer({
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="font-medium text-ink">{node.role_tech || node.kind}</span>
           <span>·</span>
-          <span>{LAYER_LABELS[node.layer] ?? node.layer}</span>
+          <span>{(node.layers && node.layers.length > 0 ? node.layers : [node.layer]).map((layer) => LAYER_LABELS[layer] ?? layer).join(" · ")}</span>
           <span>·</span>
           <span>Trust boundary: {node.trust_boundary}</span>
         </span>
@@ -158,6 +168,9 @@ function NodeDetailDrawer({
           <SeverityBadge severity={node.severity} />
           <Badge tone="neutral">Mức gốc: {SEVERITY_LABELS[node.original_max_severity] ?? node.original_max_severity}</Badge>
           <Badge tone="neutral">{node.finding_count} phát hiện</Badge>
+          {(node.layers && node.layers.length > 0 ? node.layers : [node.layer]).map((layer) => (
+            <Badge key={layer} tone="neutral">{LAYER_LABELS[layer] ?? layer}</Badge>
+          ))}
           {node.member_count > 1 ? <Badge tone="primary">{node.member_count} thành phần</Badge> : null}
           {node.is_crown_jewel ? (
             <Badge tone="critical">
@@ -219,6 +232,15 @@ function NodeDetailDrawer({
             </ul>
           </div>
         ) : null}
+
+        <GraphOverridePanel
+          project={project}
+          node={node}
+          nodes={nodes}
+          canWrite={canWrite}
+          onChanged={onOverrideChanged}
+          onMerged={onMerged}
+        />
 
         <div className="border-t border-subtle pt-4">
           <div className="mb-2 flex items-center justify-between gap-2">
@@ -494,6 +516,8 @@ export function DiagramPage({ project }: { project: Project }) {
   const [findingsError, setFindingsError] = useState<string | null>(null);
   const [lintOpen, setLintOpen] = useState(false);
   const [jsonOpen, setJsonOpen] = useState(false);
+  const [whatIfOpen, setWhatIfOpen] = useState(false);
+  const [whatIfResult, setWhatIfResult] = useState<WhatIfResult | null>(null);
   const [fitNonce, setFitNonce] = useState(0);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -506,6 +530,8 @@ export function DiagramPage({ project }: { project: Project }) {
     setFindings(null);
     setPayload(null);
     setSubPayload(null);
+    setWhatIfOpen(false);
+    setWhatIfResult(null);
   }, [project.id]);
 
   useEffect(() => {
@@ -673,6 +699,40 @@ export function DiagramPage({ project }: { project: Project }) {
     }
     return { nodeIds, edgeIds };
   }, [model, mode]);
+
+  const whatIfOverlay = useMemo(() => {
+    const nodeIds = new Set<string>();
+    const edgeIds = new Set<string>();
+    if (!payload || !whatIfResult) return { nodeIds, edgeIds };
+    const rawToId = new Map<string, string>();
+    for (const node of payload.nodes) {
+      rawToId.set(node.id, node.id);
+      rawToId.set(node.key, node.id);
+      for (const memberKey of node.member_keys ?? []) rawToId.set(memberKey, node.id);
+    }
+    const addEdge = (fromKey: string | null | undefined, toKey: string | null | undefined) => {
+      if (!fromKey || !toKey) return;
+      const fromId = rawToId.get(fromKey) ?? fromKey;
+      const toId = rawToId.get(toKey) ?? toKey;
+      if (fromId === toId) return;
+      const matched = payload.edges.find(
+        (edge) => (edge.source === fromId && edge.target === toId) || (edge.source === toId && edge.target === fromId),
+      );
+      if (matched) edgeIds.add(matched.id);
+    };
+    for (const path of whatIfResult.eliminated_paths) {
+      const keys = path.cluster_keys && path.cluster_keys.length > 0 ? path.cluster_keys : path.node_keys ?? [];
+      for (const key of keys) {
+        const id = rawToId.get(key) ?? key;
+        if (payload.nodes.some((node) => node.id === id)) nodeIds.add(id);
+      }
+      for (const step of path.steps ?? []) addEdge(step.from_key, step.to_key);
+      if ((path.steps ?? []).length === 0) {
+        for (let index = 0; index < keys.length - 1; index += 1) addEdge(keys[index], keys[index + 1]);
+      }
+    }
+    return { nodeIds, edgeIds };
+  }, [payload, whatIfResult]);
 
   const openSubdiagram = (nodeId: string) => {
     if (!model) return;
@@ -857,6 +917,19 @@ export function DiagramPage({ project }: { project: Project }) {
           ) : null}
 
           {!subcluster ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<FlaskConical className="h-3.5 w-3.5" />}
+              onClick={() => setWhatIfOpen(true)}
+              disabled={!payload || loading}
+              data-testid="what-if-open"
+            >
+              What-If
+            </Button>
+          ) : null}
+
+          {!subcluster ? (
             <button
               type="button"
               data-testid="diagram-lint-button"
@@ -932,6 +1005,8 @@ export function DiagramPage({ project }: { project: Project }) {
               attackMode={mode === "attack"}
               pathNodeIds={attackOverlay.nodeIds}
               pathEdgeIds={attackOverlay.edgeIds}
+              whatIfEliminatedNodeIds={whatIfOverlay.nodeIds}
+              whatIfEliminatedEdgeIds={whatIfOverlay.edgeIds}
               selectedNodeId={selectedNodeId}
               selectedEdgeId={selectedEdgeId}
               onSelectNode={(id) => {
@@ -952,6 +1027,21 @@ export function DiagramPage({ project }: { project: Project }) {
                 Đang cập nhật sơ đồ…
               </div>
             )}
+            {whatIfResult ? (
+              <div
+                data-testid="what-if-result-banner"
+                className="absolute left-4 top-3 z-10 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 rounded-lg border border-pass/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-sm"
+              >
+                <Badge tone="pass">What-If: đã triệt tiêu {whatIfResult.paths_eliminated} đường</Badge>
+                <span className="text-muted">Nét đứt xanh trên sơ đồ thể hiện đường bị loại bỏ ({whatIfResult.paths_before} → {whatIfResult.paths_after}).</span>
+                <Button variant="ghost" size="sm" onClick={() => setWhatIfOpen(true)}>
+                  Xem lại
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setWhatIfResult(null)} data-testid="what-if-clear-result-banner">
+                  Xóa mô phỏng
+                </Button>
+              </div>
+            ) : null}
             {error ? (
               <div className="absolute inset-x-4 top-12 z-10">
                 <ErrorBanner message={error} />
@@ -966,6 +1056,7 @@ export function DiagramPage({ project }: { project: Project }) {
           key={selectedNode.id}
           project={project}
           node={selectedNode}
+          nodes={model?.nodes ?? payload?.nodes ?? []}
           findings={findings}
           findingsLoading={findingsLoading}
           findingsError={findingsError}
@@ -977,6 +1068,12 @@ export function DiagramPage({ project }: { project: Project }) {
           }}
           onVerifyFinding={(refId) => setVerifyFindingRef(refId)}
           onReloadFindings={() => void loadFindings()}
+          onOverrideChanged={async () => {
+            setRefreshTick((value) => value + 1);
+            await loadFindings();
+            await refreshProject();
+          }}
+          onMerged={() => setSelectedNodeId(null)}
         />
       ) : null}
 
@@ -993,6 +1090,19 @@ export function DiagramPage({ project }: { project: Project }) {
             setRefreshTick((value) => value + 1);
             void refreshProject();
           }}
+        />
+      ) : null}
+
+      {whatIfOpen && payload ? (
+        <WhatIfDrawer
+          project={project}
+          nodes={payload.nodes}
+          edges={payload.edges}
+          boundaries={payload.boundaries}
+          findings={findings}
+          initialResult={whatIfResult}
+          onResult={setWhatIfResult}
+          onClose={() => setWhatIfOpen(false)}
         />
       ) : null}
 

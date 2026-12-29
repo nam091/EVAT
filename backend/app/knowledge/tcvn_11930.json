@@ -1,0 +1,58 @@
+{
+  "standard": "TCVN 11930:2017",
+  "title": "Yêu cầu cơ bản về an toàn hệ thống thông tin theo cấp độ",
+  "groups": [
+    {
+      "id": "NETWORK",
+      "name": "An toàn mạng",
+      "requirement": "Phân vùng mạng, kiểm soát truy cập, firewall, mã hóa đường truyền và bảo vệ biên.",
+      "source_domains": ["NETWORK"],
+      "stride": ["T", "I", "D"],
+      "rule_prefixes": ["EVAT-NET-"],
+      "keywords": ["firewall", "acl", "tls", "vlan", "zone", "segment", "network", "mạng", "cổng", "shadowed", "any-any", "any_any"]
+    },
+    {
+      "id": "HOST_APP",
+      "name": "An toàn máy chủ & ứng dụng",
+      "requirement": "Quản lý bản vá, cấu hình an toàn máy chủ, container/Kubernetes, bảo vệ ứng dụng và dữ liệu.",
+      "source_domains": ["VA", "K8S"],
+      "stride": ["T", "I", "D", "E"],
+      "rule_prefixes": ["EVAT-K8S-", "NESSUS-"],
+      "keywords": ["host", "server", "container", "pod", "workload", "k8s", "kubernetes", "cve", "patch", "tls", "application", "ứng dụng", "máy chủ", "database", "sql", "postgres", "log4j"]
+    },
+    {
+      "id": "IAM",
+      "name": "Quản lý định danh & truy cập",
+      "requirement": "Quản lý tài khoản, xác thực đa yếu tố, phân quyền tối thiểu, đặc quyền và Active Directory.",
+      "source_domains": ["AD", "HOST_AUDIT"],
+      "stride": ["S", "E"],
+      "rule_prefixes": ["EVAT-AD-"],
+      "keywords": ["account", "tài khoản", "mfa", "multi-factor", "authentication", "xác thực", "password", "mật khẩu", "privileged", "admin", "domain", "kerberos", "spn", "dcsync", "local admin", "login", "logon", "sudo", "uac", "guest", "ssh"]
+    },
+    {
+      "id": "MONITORING",
+      "name": "Giám sát & lưu vết log",
+      "requirement": "Ghi log, lưu trữ tập trung, giám sát sự kiện an toàn và bảo đảm khả năng truy vết.",
+      "source_domains": ["HOST_AUDIT"],
+      "stride": ["R"],
+      "rule_prefixes": [],
+      "keywords": ["audit", "auditd", "audit policy", "sysmon", "event log", "eventlog", "log", "logging", "central", "siem", "retention", "forward", "giám sát", "lưu vết", "repudiation"]
+    }
+  ],
+  "levels": [
+    {"level": 1, "name": "Cấp 1", "description": "Yêu cầu cơ bản — rủi ro thông tin/thấp, cần kiểm soát nền tảng."},
+    {"level": 2, "name": "Cấp 2", "description": "Yêu cầu trung bình — cần kiểm soát bổ sung cho hệ thống nội bộ quan trọng."},
+    {"level": 3, "name": "Cấp 3", "description": "Yêu cầu cao — hệ thống trọng yếu, cần giám sát và kiểm soát chặt."},
+    {"level": 4, "name": "Cấp 4", "description": "Yêu cầu nghiêm trọng — hệ thống trọng yếu quốc gia/doanh nghiệp, bảo vệ nhiều lớp."},
+    {"level": 5, "name": "Cấp 5", "description": "Yêu cầu đặc biệt — bảo vệ Crown Jewel/Tier-0 và dữ liệu tối mật."}
+  ],
+  "severity_to_level": {"INFO": 1, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4, "NONE": 0},
+  "stride_to_groups": {
+    "S": ["IAM"],
+    "T": ["HOST_APP", "NETWORK"],
+    "R": ["MONITORING"],
+    "I": ["HOST_APP", "NETWORK"],
+    "D": ["NETWORK", "HOST_APP"],
+    "E": ["IAM", "HOST_APP"]
+  }
+}

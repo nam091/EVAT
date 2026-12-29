@@ -4,7 +4,7 @@ import re
 from typing import Any, Iterable
 
 from app.engines.common import STRIDE_ORDER
-from app.knowledge import EVIDENCE_HINTS, cve_cwe_map, cwe_stride_map, rule_stride_map
+from app.knowledge import EVIDENCE_HINTS, cve_cwe_map, cwe_stride_map, nessus_family_stride_map, rule_stride_map
 
 _CWE_DIGITS = re.compile(r"(\d+)")
 _CVSS_METRIC = re.compile(r"([CIA]):([NLH])")
@@ -31,7 +31,7 @@ def _normalize_cwe(raw: Any) -> str | None:
     return match.group(1) if match else None
 
 
-def _cwes_for(cwe_values: Iterable[Any], cve: str | None) -> list[str]:
+def _cwes_for(cwe_values: Iterable[Any], cve: str | None, cve_cwe_override: dict | None = None) -> list[str]:
     result: list[str] = []
     for raw in cwe_values or []:
         token = _normalize_cwe(raw)
@@ -39,7 +39,7 @@ def _cwes_for(cwe_values: Iterable[Any], cve: str | None) -> list[str]:
             result.append(token)
     if cve:
         for key in str(cve).split(","):
-            mapped = cve_cwe_map().get(key.strip().upper(), [])
+            mapped = cve_cwe_map(cve_cwe_override).get(key.strip().upper(), [])
             for item in mapped:
                 token = _normalize_cwe(item)
                 if token and token not in result:
@@ -78,13 +78,14 @@ def map_nessus_stride(
     plugin_family: str = "",
     title: str = "",
     description: str = "",
+    cve_cwe_override: dict | None = None,
 ) -> tuple[list[str], str]:
     """3-tier deterministic CVE/CWE -> STRIDE mapper.
 
     Returns (labels, tier) where tier is TIER1 | TIER2 | UNMAPPED.
     """
     cwe_table = cwe_stride_map()
-    cwes = _cwes_for(cwe or [], cve)
+    cwes = _cwes_for(cwe or [], cve, cve_cwe_override)
     tier1: list[str] = []
     for token in cwes:
         for category in cwe_table.get(token, []):
@@ -94,6 +95,18 @@ def map_nessus_stride(
 
     fallback = _tier2_cvss(cvss_vector)
     fallback.extend(_tier2_keywords(f"{plugin_family} {title} {description}"))
+    family_key = str(plugin_family or "").strip()
+    if family_key:
+        family_table = nessus_family_stride_map()
+        matched_family = family_table.get(family_key)
+        if matched_family is None:
+            lowered = family_key.lower()
+            for name, labels in family_table.items():
+                if name.lower() == lowered:
+                    matched_family = labels
+                    break
+        if matched_family:
+            fallback.extend(matched_family)
     if fallback:
         return _ordered(fallback), "TIER2"
     return [], "UNMAPPED"
