@@ -1,0 +1,106 @@
+{
+  "PROCESS": {
+    "S": [
+      "Tiến trình có xác thực mọi yêu cầu đến không? Cơ chế nào (session, token, mTLS)?",
+      "Có thể giả mạo danh tính giữa các thành phần tin cậy để gọi tiến trình này không?"
+    ],
+    "T": [
+      "Dữ liệu đầu vào và cấu hình của tiến trình có được kiểm tra tính toàn vẹn không?",
+      "Kẻ tấn công có thể sửa đổi gói tin, tệp cấu hình hoặc tham số trước khi tiến trình xử lý không?"
+    ],
+    "R": [
+      "Tiến trình có ghi log các hành động quan trọng (đăng nhập, thay đổi cấu hình, truy cập dữ liệu) không?",
+      "Log có được gửi tới nơi lưu trữ tập trung, chống sửa xóa và đủ thông tin truy vết không?"
+    ],
+    "I": [
+      "Tiến trình có thể trả về hoặc ghi log dữ liệu nhạy cảm (mật khẩu, token, PII) không?",
+      "Dữ liệu truyền qua lại có được mã hóa và che giấu khi hiển thị không?"
+    ],
+    "D": [
+      "Tiến trình có giới hạn tần suất, kích thước yêu cầu và tài nguyên (CPU/RAM/connection) không?",
+      "Điều gì xảy ra khi tiến trình bị quá tải hoặc nhận yêu cầu bất thường?"
+    ],
+    "E": [
+      "Tiến trình chạy dưới quyền gì? Có cần thiết không và có thể leo thang đặc quyền không?",
+      "Có kiểm soát truy cập theo vai trò cho các chức năng quản trị không?"
+    ]
+  },
+  "DATA_STORE": {
+    "S": [
+      "Ai/cơ chế nào được phép truy cập kho dữ liệu? Xác thực dựa trên danh tính nào?",
+      "Có tài khoản dùng chung hoặc mật khẩu mặc định cho kho dữ liệu không?"
+    ],
+    "T": [
+      "Dữ liệu lưu trữ có được kiểm soát phiên bản, sao lưu và chống sửa đổi trái phép không?",
+      "Ai có quyền ghi trực tiếp vào kho dữ liệu ngoài ứng dụng?"
+    ],
+    "R": [
+      "Mọi thao tác đọc/ghi/xóa dữ liệu nhạy cảm có được ghi audit không?",
+      "Có thể chứng minh ai đã thay đổi dữ liệu vào thời điểm nào không?"
+    ],
+    "I": [
+      "Dữ liệu nhạy cảm có được mã hóa khi lưu trữ (at rest) và phân loại dữ liệu không?",
+      "Bản sao lưu có được bảo vệ tương đương dữ liệu gốc không?"
+    ],
+    "D": [
+      "Kho dữ liệu có giới hạn kết nối, kích thước truy vấn và có phương án chịu lỗi không?",
+      "Điều gì xảy ra nếu kho dữ liệu bị ghi đầy hoặc quá tải?"
+    ],
+    "E": [
+      "Tài khoản ứng dụng kết nối kho dữ liệu có quyền tối thiểu không?",
+      "Có đường leo thang từ ứng dụng sang quyền quản trị cơ sở dữ liệu không?"
+    ]
+  },
+  "EXTERNAL_ENTITY": {
+    "S": [
+      "Người dùng/đối tác bên ngoài được xác thực bằng cơ chế nào? Có MFA không?",
+      "Có thể giả mạo yêu cầu từ bên ngoài vào hệ thống không?"
+    ],
+    "T": [
+      "Dữ liệu gửi từ bên ngoài có được kiểm tra toàn vẹn và chống replay không?",
+      "Kẻ tấn công có thể thay đổi yêu cầu hợp lệ trên đường truyền không?"
+    ],
+    "R": [
+      "Hành vi của người dùng bên ngoài có được ghi nhật ký đầy đủ không?",
+      "Có cơ chế chống chối bỏ cho các giao dịch từ bên ngoài không?"
+    ],
+    "I": [
+      "Thông tin nào của người dùng bên ngoài được thu thập và có bị lộ qua phản hồi/lỗi không?",
+      "Kênh trao đổi có được mã hóa không?"
+    ],
+    "D": [
+      "Có giới hạn tần suất và chống lạm dụng cho lưu lượng từ bên ngoài không?",
+      "Có thể làm cạn kiệt tài nguyên hệ thống từ bên ngoài không?"
+    ],
+    "E": [
+      "Người dùng bên ngoài có thể truy cập chức năng quản trị hoặc nội bộ không?",
+      "Quyền của tài khoản bên ngoài có được giới hạn theo nguyên tắc tối thiểu không?"
+    ]
+  },
+  "FLOW": {
+    "S": [
+      "Luồng cắt biên có xác thực ở cả hai đầu không? Có thể giả mạo nguồn gửi không?",
+      "Có xác thực dịch vụ (mTLS/token) hay chỉ dựa vào vị trí mạng không?"
+    ],
+    "T": [
+      "Luồng có được bảo vệ toàn vẹn (TLS/mTLS/chữ ký) không?",
+      "Kẻ tấn công có thể sửa đổi dữ liệu khi đi qua biên tin cậy không?"
+    ],
+    "R": [
+      "Các giao dịch qua biên có được ghi log ở cả nguồn và đích không?",
+      "Có correlation ID để truy vết xuyên thành phần không?"
+    ],
+    "I": [
+      "Luồng có truyền dữ liệu nhạy cảm ở dạng rõ hoặc thiếu mã hóa không?",
+      "Chứng chỉ TLS có còn hiệu lực và đủ mạnh không?"
+    ],
+    "D": [
+      "Luồng có giới hạn băng thông/tần suất và có timeout không?",
+      "Một thành phần bị quá tải có kéo theo thành phần kia ngừng hoạt động không?"
+    ],
+    "E": [
+      "Luồng có cho phép đi vòng qua kiểm soát biên hoặc leo thang quyền không?",
+      "Có thể lợi dụng luồng này để di chuyển ngang sang vùng tin cậy cao hơn không?"
+    ]
+  }
+}

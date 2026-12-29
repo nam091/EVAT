@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<NessusClientData_v2>
+  <Policy><policyName>EVAT Sample VA Baseline</policyName></Policy>
+  <Report name="evat-sample-scan">
+    <ReportHost name="web-01.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.2.11</tag>
+        <tag name="host-fqdn">web-01.prod.evat.local</tag>
+        <tag name="hostname">web-01</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="8080" svc_name="http-alt" protocol="tcp" severity="4" pluginID="155999" pluginFamily="Web Servers">
+        <plugin_name>Apache Log4j2 Remote Code Execution (Log4Shell)</plugin_name>
+        <description>Ứng dụng web sử dụng Apache Log4j2 phiên bản dễ bị khai thác qua JNDI lookup trong header HTTP.</description>
+        <solution>Nâng cấp Log4j2 lên 2.17.1 trở lên và rà soát các dependency nhúng.</solution>
+        <risk_factor>Critical</risk_factor>
+        <cve>CVE-2021-44228</cve>
+        <cvss3_base_score>10.0</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H</cvss3_vector>
+        <cwe>502</cwe>
+        <plugin_output>Jar nhúng log4j-core-2.14.1.jar được phát hiện trong classpath.</plugin_output>
+      </ReportItem>
+      <ReportItem port="443" svc_name="https" protocol="tcp" severity="2" pluginID="104743" pluginFamily="SSL and TLS">
+        <plugin_name>TLS Version 1.0 Protocol Detection</plugin_name>
+        <description>Máy chủ chấp nhận kết nối TLS 1.0 đã lỗi thời.</description>
+        <solution>Tắt TLS 1.0/1.1, chỉ cho phép TLS 1.2 và 1.3.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</cvss3_vector>
+        <cwe>326</cwe>
+      </ReportItem>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginFamily="Settings">
+        <plugin_name>Nessus Scan Information</plugin_name>
+        <description>Thông tin phiên bản Nessus scanner.</description>
+        <risk_factor>None</risk_factor>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="web-02.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.2.12</tag>
+        <tag name="host-fqdn">web-02.prod.evat.local</tag>
+        <tag name="hostname">web-02</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="443" svc_name="https" protocol="tcp" severity="2" pluginID="104743" pluginFamily="SSL and TLS">
+        <plugin_name>TLS Version 1.0 Protocol Detection</plugin_name>
+        <description>Máy chủ chấp nhận kết nối TLS 1.0 đã lỗi thời.</description>
+        <solution>Tắt TLS 1.0/1.1, chỉ cho phép TLS 1.2 và 1.3.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</cvss3_vector>
+        <cwe>326</cwe>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="web-03.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.2.13</tag>
+        <tag name="host-fqdn">web-03.prod.evat.local</tag>
+        <tag name="hostname">web-03</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="443" svc_name="https" protocol="tcp" severity="2" pluginID="104743" pluginFamily="SSL and TLS">
+        <plugin_name>TLS Version 1.0 Protocol Detection</plugin_name>
+        <description>Máy chủ chấp nhận kết nối TLS 1.0 đã lỗi thời.</description>
+        <solution>Tắt TLS 1.0/1.1, chỉ cho phép TLS 1.2 và 1.3.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</cvss3_vector>
+        <cwe>326</cwe>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="web-04.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.2.14</tag>
+        <tag name="host-fqdn">web-04.prod.evat.local</tag>
+        <tag name="hostname">web-04</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="443" svc_name="https" protocol="tcp" severity="2" pluginID="104743" pluginFamily="SSL and TLS">
+        <plugin_name>TLS Version 1.0 Protocol Detection</plugin_name>
+        <description>Máy chủ chấp nhận kết nối TLS 1.0 đã lỗi thời.</description>
+        <solution>Tắt TLS 1.0/1.1, chỉ cho phép TLS 1.2 và 1.3.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</cvss3_vector>
+        <cwe>326</cwe>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="api-01.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.3.21</tag>
+        <tag name="host-fqdn">api-01.prod.evat.local</tag>
+        <tag name="hostname">api-01</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="8443" svc_name="https-alt" protocol="tcp" severity="2" pluginID="104743" pluginFamily="SSL and TLS">
+        <plugin_name>TLS Version 1.0 Protocol Detection</plugin_name>
+        <description>Máy chủ chấp nhận kết nối TLS 1.0 đã lỗi thời.</description>
+        <solution>Tắt TLS 1.0/1.1, chỉ cho phép TLS 1.2 và 1.3.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</cvss3_vector>
+        <cwe>326</cwe>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="api-02.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.3.22</tag>
+        <tag name="host-fqdn">api-02.prod.evat.local</tag>
+        <tag name="hostname">api-02</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="8443" svc_name="https-alt" protocol="tcp" severity="2" pluginID="104743" pluginFamily="SSL and TLS">
+        <plugin_name>TLS Version 1.0 Protocol Detection</plugin_name>
+        <description>Máy chủ chấp nhận kết nối TLS 1.0 đã lỗi thời.</description>
+        <solution>Tắt TLS 1.0/1.1, chỉ cho phép TLS 1.2 và 1.3.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</cvss3_vector>
+        <cwe>326</cwe>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="api-03.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.3.23</tag>
+        <tag name="host-fqdn">api-03.prod.evat.local</tag>
+        <tag name="hostname">api-03</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="8443" svc_name="https-alt" protocol="tcp" severity="2" pluginID="104743" pluginFamily="SSL and TLS">
+        <plugin_name>TLS Version 1.0 Protocol Detection</plugin_name>
+        <description>Máy chủ chấp nhận kết nối TLS 1.0 đã lỗi thời.</description>
+        <solution>Tắt TLS 1.0/1.1, chỉ cho phép TLS 1.2 và 1.3.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</cvss3_vector>
+        <cwe>326</cwe>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="api-04.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.3.24</tag>
+        <tag name="host-fqdn">api-04.prod.evat.local</tag>
+        <tag name="hostname">api-04</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="8443" svc_name="https-alt" protocol="tcp" severity="2" pluginID="104743" pluginFamily="SSL and TLS">
+        <plugin_name>TLS Version 1.0 Protocol Detection</plugin_name>
+        <description>Máy chủ chấp nhận kết nối TLS 1.0 đã lỗi thời.</description>
+        <solution>Tắt TLS 1.0/1.1, chỉ cho phép TLS 1.2 và 1.3.</solution>
+        <risk_factor>Medium</risk_factor>
+        <cvss3_base_score>5.3</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N</cvss3_vector>
+        <cwe>326</cwe>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="db-01.prod.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.4.10</tag>
+        <tag name="host-fqdn">db-01.prod.evat.local</tag>
+        <tag name="hostname">db-01</tag>
+        <tag name="operating-system">Linux Kernel 5.15</tag>
+      </HostProperties>
+      <ReportItem port="5432" svc_name="postgresql" protocol="tcp" severity="3" pluginID="182500" pluginFamily="Databases">
+        <plugin_name>PostgreSQL Privilege Escalation via CREATE RULE</plugin_name>
+        <description>Phiên bản PostgreSQL cho phép người dùng có quyền CREATE leo thang lên superuser thông qua CREATE RULE và COPY PROGRAM.</description>
+        <solution>Nâng cấp PostgreSQL lên phiên bản đã vá và thu hồi quyền CREATE trên schema public.</solution>
+        <risk_factor>High</risk_factor>
+        <cve>CVE-2023-2454</cve>
+        <cvss3_base_score>8.8</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H</cvss3_vector>
+        <cwe>269</cwe>
+      </ReportItem>
+      <ReportItem port="5432" svc_name="postgresql" protocol="tcp" severity="3" pluginID="182501" pluginFamily="Databases">
+        <plugin_name>PostgreSQL SCRAM Authentication Bypass</plugin_name>
+        <description>Cấu hình xác thực cho phép bỏ qua SCRAM trong một số điều kiện mạng nội bộ.</description>
+        <solution>Bật `scram-sha-256` cho mọi kết nối và giới hạn `pg_hba.conf` theo subnet ứng dụng.</solution>
+        <risk_factor>High</risk_factor>
+        <cve>CVE-2024-7348</cve>
+        <cvss3_base_score>8.8</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H</cvss3_vector>
+        <cwe>287</cwe>
+      </ReportItem>
+    </ReportHost>
+    <ReportHost name="dc-01.corp.evat.local">
+      <HostProperties>
+        <tag name="host-ip">10.10.4.20</tag>
+        <tag name="host-fqdn">dc-01.corp.evat.local</tag>
+        <tag name="hostname">dc-01</tag>
+        <tag name="operating-system">Microsoft Windows Server 2019</tag>
+      </HostProperties>
+      <ReportItem port="445" svc_name="microsoft-ds" protocol="tcp" severity="3" pluginID="141399" pluginFamily="Windows">
+        <plugin_name>Netlogon Elevation of Privilege (Zerologon)</plugin_name>
+        <description>Máy chủ miền chưa cài bản vá Zerologon, cho phép kẻ tấn công đặt lại mật khẩu tài khoản máy tính DC.</description>
+        <solution>Cài bản vá KB4571756 và bật chế độ thực thi bảo mật Netlogon.</solution>
+        <risk_factor>High</risk_factor>
+        <cve>CVE-2020-1472</cve>
+        <cvss3_base_score>10.0</cvss3_base_score>
+        <cvss3_vector>CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H</cvss3_vector>
+        <cwe>287</cwe>
+      </ReportItem>
+    </ReportHost>
+  </Report>
+</NessusClientData_v2>

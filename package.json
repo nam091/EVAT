@@ -1,0 +1,13 @@
+{
+  "name": "evat-tooling",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "verify:live": "node scripts/verify_live.mjs",
+    "scan:hardcode": "python3 scripts/anti_hardcode_scan.py"
+  },
+  "devDependencies": {
+    "playwright": "1.49.1"
+  }
+}

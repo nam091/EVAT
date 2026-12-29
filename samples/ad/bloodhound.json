@@ -1,0 +1,109 @@
+{
+  "domains": [
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003",
+      "Properties": {"name": "CORP.EVAT.LOCAL", "domainsid": "S-1-5-21-1000000001-1000000002-1000000003", "functional_level": "2016"},
+      "Aces": [
+        {"PrincipalSID": "S-1-5-21-1000000001-1000000002-1000000003-1106", "PrincipalType": "User", "RightName": "GetChanges", "AceType": "Allowed"},
+        {"PrincipalSID": "S-1-5-21-1000000001-1000000002-1000000003-1106", "PrincipalType": "User", "RightName": "GetChangesAll", "AceType": "Allowed"}
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-512",
+      "Properties": {"name": "DOMAIN ADMINS@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "description": "Designated administrators of the domain"},
+      "Members": [
+        {"ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1101"},
+        {"ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1102"}
+      ],
+      "Aces": [
+        {"PrincipalSID": "S-1-5-21-1000000001-1000000002-1000000003-1107", "PrincipalType": "User", "RightName": "GenericAll", "AceType": "Allowed"}
+      ]
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-516",
+      "Properties": {"name": "DOMAIN CONTROLLERS@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "description": "Allowed to authenticate to domain controllers"},
+      "Members": [
+        {"ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-2101"}
+      ]
+    }
+  ],
+  "users": [
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1101",
+      "Properties": {"name": "ADM.LEAD@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "admincount": true, "pwdlastset": 1700000000, "description": "Domain admin chính"},
+      "Sessions": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1102",
+      "Properties": {"name": "OLDADMIN@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": false, "admincount": true, "pwdlastset": 1600000000, "description": "Tài khoản quản trị cũ"},
+      "Sessions": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1103",
+      "Properties": {"name": "SVC-BACKUP@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "serviceprincipalnames": ["MSSQLSvc/backup.corp.evat.local:1433"], "pwdlastset": 1700000000, "description": "Backup service account"},
+      "Sessions": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1104",
+      "Properties": {"name": "SVC-SQL@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "serviceprincipalnames": ["MSSQLSvc/db-01.corp.evat.local:1433"], "pwdlastset": 1700000000, "description": "SQL service account. Password: Summer2024!"},
+      "Sessions": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1105",
+      "Properties": {"name": "JDOE@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "dontreqpreauth": true, "pwdlastset": 1700000000, "description": "Nhân viên kinh doanh"},
+      "Sessions": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1106",
+      "Properties": {"name": "HELPDESK1@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "pwdlastset": 1700000000, "description": "Nhân viên helpdesk"},
+      "Sessions": []
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-1107",
+      "Properties": {"name": "WEBADMIN@CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "pwdlastset": 1700000000, "description": "Quản trị viên web"},
+      "Sessions": [{"ComputerSID": "S-1-5-21-1000000001-1000000002-1000000003-2102"}]
+    }
+  ],
+  "computers": [
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-2101",
+      "Properties": {"name": "DC01.CORP.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "operatingsystem": "Windows Server 2019"},
+      "LocalAdmins": [
+        {"PrincipalSID": "S-1-5-21-1000000001-1000000002-1000000003-512", "PrincipalType": "Group"}
+      ]
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-2102",
+      "Properties": {"name": "WEB-01.PROD.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "operatingsystem": "Ubuntu 22.04"},
+      "LocalAdmins": [
+        {"PrincipalSID": "S-1-5-21-1000000001-1000000002-1000000003-1107", "PrincipalType": "User"}
+      ],
+      "Sessions": [
+        {"UserSID": "S-1-5-21-1000000001-1000000002-1000000003-1107"}
+      ]
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-2103",
+      "Properties": {"name": "API-01.PROD.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "operatingsystem": "Ubuntu 22.04"},
+      "LocalAdmins": [
+        {"PrincipalSID": "S-1-5-21-1000000001-1000000002-1000000003-1107", "PrincipalType": "User"}
+      ]
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-2104",
+      "Properties": {"name": "API-02.PROD.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "operatingsystem": "Ubuntu 22.04"},
+      "LocalAdmins": [
+        {"PrincipalSID": "S-1-5-21-1000000001-1000000002-1000000003-1107", "PrincipalType": "User"}
+      ]
+    },
+    {
+      "ObjectIdentifier": "S-1-5-21-1000000001-1000000002-1000000003-2105",
+      "Properties": {"name": "DB-01.PROD.EVAT.LOCAL", "domain": "CORP.EVAT.LOCAL", "enabled": true, "operatingsystem": "Ubuntu 22.04"},
+      "LocalAdmins": [
+        {"PrincipalSID": "S-1-5-21-1000000001-1000000002-1000000003-512", "PrincipalType": "Group"}
+      ]
+    }
+  ]
+}

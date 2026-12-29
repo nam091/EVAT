@@ -1,0 +1,152 @@
+network:
+  zones:
+    - name: WAN
+      trust_boundary: External
+      external: true
+    - name: DMZ
+      trust_boundary: DMZ
+      cidr: 10.10.2.0/24
+    - name: APP
+      trust_boundary: APP
+      cidr: 10.10.3.0/24
+    - name: DATA
+      trust_boundary: DATA
+      cidr: 10.10.4.0/24
+  devices:
+    - name: fw-edge
+      kind: FIREWALL
+      vendor: fortigate
+      admin_protocols: [ssh, https]
+      interfaces:
+        - name: port1
+          zone: WAN
+          ip: 203.0.113.2/30
+        - name: port2
+          zone: DMZ
+          ip: 10.10.2.1/24
+        - name: port3
+          zone: APP
+          ip: 10.10.3.1/24
+        - name: port4
+          zone: DATA
+          ip: 10.10.4.1/24
+      routes:
+        - prefix: 0.0.0.0/0
+          next_hop: 203.0.113.1
+          interface: port1
+  hosts:
+    - name: web-01
+      fqdn: web-01.prod.evat.local
+      ip: 10.10.2.11
+      zone: DMZ
+      role_tech: Web Server
+    - name: web-02
+      fqdn: web-02.prod.evat.local
+      ip: 10.10.2.12
+      zone: DMZ
+      role_tech: Web Server
+    - name: web-03
+      fqdn: web-03.prod.evat.local
+      ip: 10.10.2.13
+      zone: DMZ
+      role_tech: Web Server
+    - name: web-04
+      fqdn: web-04.prod.evat.local
+      ip: 10.10.2.14
+      zone: DMZ
+      role_tech: Web Server
+    - name: api-01
+      fqdn: api-01.prod.evat.local
+      ip: 10.10.3.21
+      zone: APP
+      role_tech: Core API
+    - name: api-02
+      fqdn: api-02.prod.evat.local
+      ip: 10.10.3.22
+      zone: APP
+      role_tech: Core API
+    - name: api-03
+      fqdn: api-03.prod.evat.local
+      ip: 10.10.3.23
+      zone: APP
+      role_tech: Core API
+    - name: api-04
+      fqdn: api-04.prod.evat.local
+      ip: 10.10.3.24
+      zone: APP
+      role_tech: Core API
+    - name: db-01
+      fqdn: db-01.prod.evat.local
+      ip: 10.10.4.10
+      zone: DATA
+      role_tech: Database
+    - name: dc-01
+      fqdn: dc-01.corp.evat.local
+      ip: 10.10.4.20
+      zone: DATA
+      role_tech: Domain Controller
+  acl:
+    - order: 1
+      name: Allow-Web-HTTPS
+      action: allow
+      src: any
+      dst: 10.10.2.0/24
+      protocol: tcp
+      ports: 443
+      zone_from: WAN
+      zone_to: DMZ
+    - order: 2
+      name: Allow-Web-HTTP
+      action: allow
+      src: any
+      dst: 10.10.2.0/24
+      protocol: tcp
+      ports: 80
+      zone_from: WAN
+      zone_to: DMZ
+    - order: 3
+      name: Allow-DMZ-to-App
+      action: allow
+      src: 10.10.2.0/24
+      dst: 10.10.3.0/24
+      protocol: tcp
+      ports: 8443
+      zone_from: DMZ
+      zone_to: APP
+      auth: true
+    - order: 4
+      name: Allow-App-to-DB
+      action: allow
+      src: 10.10.3.0/24
+      dst: 10.10.4.0/24
+      protocol: tcp
+      ports: 5432
+      zone_from: APP
+      zone_to: DATA
+      auth: true
+    - order: 5
+      name: Allow-WAN-RDP
+      action: allow
+      src: any
+      dst: 10.10.3.0/24
+      protocol: tcp
+      ports: 3389
+      zone_from: WAN
+      zone_to: APP
+    - order: 6
+      name: Deny-Any-Any
+      action: deny
+      src: any
+      dst: any
+      protocol: any
+      zone_from: any
+      zone_to: any
+    - order: 7
+      name: Shadowed-Allow-SSH
+      action: allow
+      src: any
+      dst: 10.10.2.0/24
+      protocol: tcp
+      ports: 22
+      zone_from: WAN
+      zone_to: DMZ

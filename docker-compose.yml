@@ -1,0 +1,75 @@
+name: evat
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evat_owner
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:-evat_owner_pwd}
+      POSTGRES_DB: evat
+      EVAT_APP_DB_PASSWORD: ${EVAT_APP_DB_PASSWORD:-evat_app_pwd}
+    volumes:
+      - evat_pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evat_owner -d evat"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - evat_internal
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      EVAT_APP_ENV: production
+      EVAT_DATABASE_URL: postgresql+psycopg2://evat_app:${EVAT_APP_DB_PASSWORD:-evat_app_pwd}@postgres:5432/evat
+      EVAT_MIGRATION_DATABASE_URL: postgresql+psycopg2://evat_owner:${POSTGRES_OWNER_PASSWORD:-evat_owner_pwd}@postgres:5432/evat
+      EVAT_JWT_SECRET: ${EVAT_JWT_SECRET:-evat-change-this-jwt-secret-in-production}
+      EVAT_AUTO_MIGRATE: "false"
+      EVAT_SERVE_FRONTEND: "false"
+      EVAT_CORS_ORIGINS: ${EVAT_CORS_ORIGINS:-http://localhost:8080}
+      EVAT_SEED_DEMO_USERS: ${EVAT_SEED_DEMO_USERS:-true}
+      EVAT_DEMO_PASSWORD: ${EVAT_DEMO_PASSWORD:-Evat@2026}
+      EVAT_ENABLE_CLOUD_IAC: ${EVAT_ENABLE_CLOUD_IAC:-false}
+      EVAT_ENABLE_AI_ADVISORY: ${EVAT_ENABLE_AI_ADVISORY:-false}
+      EVAT_AI_ENDPOINT: ${EVAT_AI_ENDPOINT:-}
+      EVAT_AI_API_KEY: ${EVAT_AI_API_KEY:-}
+      EVAT_AI_MODEL: ${EVAT_AI_MODEL:-}
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - evat_internal
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${EVAT_HTTP_PORT:-8080}:80"
+    networks:
+      - evat_internal
+
+volumes:
+  evat_pgdata:
+
+networks:
+  evat_internal:
+    driver: bridge

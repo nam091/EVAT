@@ -1,0 +1,450 @@
+import { measureTextWidth } from "./text";
+
+export interface GraphBoundsNode {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface GraphBoundsEdge {
+  points: [number, number][];
+  labelX?: number;
+  labelY?: number;
+  labelWidth?: number;
+  labelHeight?: number;
+}
+
+export interface GraphBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+}
+
+export interface GraphBoundsOptions {
+  nodeMargin?: number;
+  edgeMargin?: number;
+  labelMargin?: number;
+}
+
+export interface FitToViewOptions {
+  padding?: number;
+  minAutoZoom?: number;
+  maxAutoZoom?: number;
+}
+
+export interface FitToViewResult {
+  scale: number;
+  panX: number;
+  panY: number;
+  padding: number;
+  bounds: GraphBounds;
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
+export function computeGraphBounds(
+  nodes: Iterable<GraphBoundsNode>,
+  edges: Iterable<GraphBoundsEdge>,
+  options: GraphBoundsOptions = {},
+): GraphBounds {
+  const nodeMargin = options.nodeMargin ?? 8;
+  const edgeMargin = options.edgeMargin ?? 8;
+  const labelMargin = options.labelMargin ?? 4;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const include = (x: number, y: number, width: number, height: number) => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + width);
+    maxY = Math.max(maxY, y + height);
+  };
+
+  for (const node of nodes) {
+    include(node.x - nodeMargin, node.y - nodeMargin, node.width + nodeMargin * 2, node.height + nodeMargin * 2);
+  }
+  for (const edge of edges) {
+    for (const [x, y] of edge.points ?? []) {
+      include(x - edgeMargin, y - edgeMargin, edgeMargin * 2, edgeMargin * 2);
+    }
+    if (
+      Number.isFinite(edge.labelX) &&
+      Number.isFinite(edge.labelY) &&
+      Number.isFinite(edge.labelWidth) &&
+      Number.isFinite(edge.labelHeight)
+    ) {
+      const width = edge.labelWidth as number;
+      const height = edge.labelHeight as number;
+      include(
+        (edge.labelX as number) - width / 2 - labelMargin,
+        (edge.labelY as number) - height / 2 - labelMargin,
+        width + labelMargin * 2,
+        height + labelMargin * 2,
+      );
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(minY) || !Number.isFinite(maxX) || !Number.isFinite(maxY)) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 };
+  }
+  return { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY };
+}
+
+export function fitToView(
+  viewportWidth: number,
+  viewportHeight: number,
+  bounds: GraphBounds,
+  options: FitToViewOptions = {},
+): FitToViewResult {
+  const padding = Math.max(20, options.padding ?? 24);
+  const minAutoZoom = Math.max(0.01, options.minAutoZoom ?? 0.25);
+  const maxAutoZoom = Math.max(minAutoZoom, options.maxAutoZoom ?? 1);
+  const graphWidth = Math.max(bounds.width, 1);
+  const graphHeight = Math.max(bounds.height, 1);
+  const availableWidth = Math.max(1, viewportWidth - padding * 2);
+  const availableHeight = Math.max(1, viewportHeight - padding * 2);
+  const rawScale = Math.min(availableWidth / graphWidth, availableHeight / graphHeight, maxAutoZoom);
+  const scale = Math.max(minAutoZoom, Math.floor(rawScale * 10000) / 10000);
+  const scaledWidth = graphWidth * scale;
+  const scaledHeight = graphHeight * scale;
+  const panX = (viewportWidth - scaledWidth) / 2 - bounds.minX * scale;
+  const panY = (viewportHeight - scaledHeight) / 2 - bounds.minY * scale;
+  return { scale, panX, panY, padding, bounds, viewportWidth, viewportHeight };
+}
+
+export function fitGraphToView(
+  viewportWidth: number,
+  viewportHeight: number,
+  nodes: Iterable<GraphBoundsNode>,
+  edges: Iterable<GraphBoundsEdge>,
+  options: FitToViewOptions & GraphBoundsOptions = {},
+): FitToViewResult {
+  const bounds = computeGraphBounds(nodes, edges, options);
+  return fitToView(viewportWidth, viewportHeight, bounds, options);
+}
+
+export interface EdgeLabelNode {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface EdgeLabelEdge {
+  key: string;
+  label: string;
+  points: [number, number][];
+  labelWidth?: number;
+  labelHeight?: number;
+  status?: string;
+  detected?: boolean;
+  priority?: number;
+}
+
+export interface EdgeLabelPlacement {
+  key: string;
+  labelX: number;
+  labelY: number;
+  labelWidth: number;
+  labelHeight: number;
+}
+
+export interface ResolveEdgeLabelOptions {
+  labelHeight?: number;
+  gap?: number;
+  maxPerpendicularSteps?: number;
+  tSteps?: number;
+  measureLabelWidth?: (label: string) => number;
+  bounds?: Pick<GraphBounds, "minX" | "minY" | "maxX" | "maxY">;
+}
+
+interface LabelCandidate {
+  x: number;
+  y: number;
+  cost: number;
+}
+
+interface PlacedLabel {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function rectsOverlap(
+  ax: number,
+  ay: number,
+  aw: number,
+  ah: number,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+  margin: number,
+): boolean {
+  return ax < bx + bw + margin && ax + aw > bx - margin && ay < by + bh + margin && ay + ah > by - margin;
+}
+
+export function estimateLabelWidth(label: string): number {
+  return measureTextWidth(label, 10.5, true) + 16;
+}
+
+function defaultMeasureLabelWidth(label: string): number {
+  return Math.max(estimateLabelWidth(label), label.length * 6.2 + 18);
+}
+
+function edgePriority(edge: EdgeLabelEdge): number {
+  if (typeof edge.priority === "number") return edge.priority;
+  if (edge.status === "EXPLOITED") return 3;
+  if (edge.status === "BLOCKED") return 2;
+  if (edge.detected) return 1;
+  return 0;
+}
+
+function polylineLength(points: [number, number][]): number {
+  let total = 0;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    total += Math.hypot(points[index + 1][0] - points[index][0], points[index + 1][1] - points[index][1]);
+  }
+  return total;
+}
+
+function generateCandidates(
+  edge: EdgeLabelEdge,
+  width: number,
+  height: number,
+  gap: number,
+  tSteps: number,
+  maxPerpendicularSteps: number,
+  bounds?: ResolveEdgeLabelOptions["bounds"],
+): LabelCandidate[] {
+  const segments: {
+    x1: number;
+    y1: number;
+    dx: number;
+    dy: number;
+    length: number;
+    horizontal: boolean;
+    vertical: boolean;
+    index: number;
+  }[] = [];
+  for (let index = 0; index < edge.points.length - 1; index += 1) {
+    const [x1, y1] = edge.points[index];
+    const [x2, y2] = edge.points[index + 1];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const length = Math.hypot(dx, dy);
+    if (length < 0.5) continue;
+    segments.push({
+      x1,
+      y1,
+      dx,
+      dy,
+      length,
+      horizontal: Math.abs(dy) < 0.5,
+      vertical: Math.abs(dx) < 0.5,
+      index,
+    });
+  }
+  segments.sort((a, b) => {
+    const aRank = a.horizontal ? 0 : a.vertical ? 1 : 2;
+    const bRank = b.horizontal ? 0 : b.vertical ? 1 : 2;
+    if (aRank !== bRank) return aRank - bRank;
+    if (Math.abs(b.length - a.length) > 0.01) return b.length - a.length;
+    return a.index - b.index;
+  });
+
+  const candidates: LabelCandidate[] = [];
+  const addCandidate = (x: number, y: number, cost: number) => {
+    let adjusted = cost;
+    if (bounds) {
+      const left = x - width / 2;
+      const top = y - height / 2;
+      if (
+        left < bounds.minX + gap ||
+        left + width > bounds.maxX - gap ||
+        top < bounds.minY + gap ||
+        top + height > bounds.maxY - gap
+      ) {
+        adjusted += 5000;
+      }
+    }
+    candidates.push({ x, y, cost: adjusted });
+  };
+
+  for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex += 1) {
+    const segment = segments[segmentIndex];
+    const alongDimension = segment.horizontal ? width : segment.vertical ? height : Math.max(width, height);
+    const halfSpan = Math.min(0.5, (alongDimension / 2 + gap) / segment.length);
+    const minT = halfSpan < 0.5 ? halfSpan : 0.5;
+    const maxT = halfSpan < 0.5 ? 1 - halfSpan : 0.5;
+    const tValues: number[] = [];
+    if (minT >= maxT - 1e-6) {
+      tValues.push(0.5);
+    } else {
+      for (let step = 0; step < tSteps; step += 1) {
+        tValues.push(minT + ((maxT - minT) * step) / Math.max(1, tSteps - 1));
+      }
+    }
+    tValues.sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5));
+
+    const perpendicular = segment.horizontal
+      ? { x: 0, y: 1 }
+      : segment.vertical
+        ? { x: 1, y: 0 }
+        : { x: -segment.dy / segment.length, y: segment.dx / segment.length };
+    const baseOffset = segment.horizontal ? height : segment.vertical ? Math.min(width, 140) : Math.max(width, height);
+    const offsets: number[] = [0];
+    for (let step = 1; step <= maxPerpendicularSteps; step += 1) {
+      const magnitude = baseOffset * (step - 0.5) + gap * step;
+      offsets.push(magnitude, -magnitude);
+    }
+
+    for (const t of tValues) {
+      const px = segment.x1 + segment.dx * t;
+      const py = segment.y1 + segment.dy * t;
+      for (const offset of offsets) {
+        const x = px + perpendicular.x * offset;
+        const y = py + perpendicular.y * offset;
+        const orientationPenalty = segment.horizontal ? 0 : segment.vertical ? 40 : 80;
+        const offSegment =
+          segment.horizontal && (x - width / 2 < Math.min(segment.x1, segment.x1 + segment.dx) - 0.5 ||
+            x + width / 2 > Math.max(segment.x1, segment.x1 + segment.dx) + 0.5)
+            ? 200
+            : segment.vertical && (y - height / 2 < Math.min(segment.y1, segment.y1 + segment.dy) - 0.5 ||
+                y + height / 2 > Math.max(segment.y1, segment.y1 + segment.dy) + 0.5)
+              ? 200
+              : 0;
+        const cost =
+          segmentIndex * 1000 +
+          Math.abs(offset) * 2 +
+          Math.abs(t - 0.5) * segment.length * 0.5 +
+          orientationPenalty +
+          offSegment;
+        addCandidate(x, y, cost);
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    const first = edge.points[0] ?? [0, 0];
+    const last = edge.points[edge.points.length - 1] ?? first;
+    addCandidate((first[0] + last[0]) / 2, (first[1] + last[1]) / 2, 0);
+  }
+  return candidates;
+}
+
+export function resolveEdgeLabelPositions(
+  edges: EdgeLabelEdge[],
+  nodes: EdgeLabelNode[],
+  options: ResolveEdgeLabelOptions = {},
+): EdgeLabelPlacement[] {
+  const labelHeight = options.labelHeight ?? 20;
+  const gap = Math.max(6, options.gap ?? 6);
+  const tSteps = Math.max(3, options.tSteps ?? 11);
+  const maxPerpendicularSteps = Math.max(1, options.maxPerpendicularSteps ?? 10);
+  const measure = options.measureLabelWidth ?? defaultMeasureLabelWidth;
+  const bounds = options.bounds;
+  const nodeRects = nodes.map((node) => ({ x: node.x, y: node.y, width: node.width, height: node.height }));
+  const placed: PlacedLabel[] = [];
+  const placements: EdgeLabelPlacement[] = new Array(edges.length);
+
+  const order = edges
+    .map((edge, index) => ({ edge, index, length: polylineLength(edge.points), priority: edgePriority(edge) }))
+    .sort((a, b) => {
+      if (b.priority !== a.priority) return b.priority - a.priority;
+      if (Math.abs(a.length - b.length) > 0.01) return a.length - b.length;
+      return a.index - b.index;
+    });
+
+  for (const item of order) {
+    const edge = item.edge;
+    const width = edge.labelWidth ?? measure(edge.label);
+    const height = edge.labelHeight ?? labelHeight;
+    const evaluate = (candidates: LabelCandidate[]) => {
+      let best: (LabelCandidate & { nodeOverlaps: number; labelOverlaps: number }) | null = null;
+      for (const candidate of candidates) {
+        const left = candidate.x - width / 2;
+        const top = candidate.y - height / 2;
+        let nodeOverlaps = 0;
+        for (const node of nodeRects) {
+          if (rectsOverlap(left, top, width, height, node.x, node.y, node.width, node.height, gap)) {
+            nodeOverlaps += 1;
+          }
+        }
+        let labelOverlaps = 0;
+        for (const label of placed) {
+          if (
+            rectsOverlap(
+              left,
+              top,
+              width,
+              height,
+              label.x - label.width / 2,
+              label.y - label.height / 2,
+              label.width,
+              label.height,
+              gap,
+            )
+          ) {
+            labelOverlaps += 1;
+          }
+        }
+        const totalCost = candidate.cost + nodeOverlaps * 1_000_000 + labelOverlaps * 100_000;
+        if (
+          !best ||
+          nodeOverlaps < best.nodeOverlaps ||
+          (nodeOverlaps === best.nodeOverlaps &&
+            (labelOverlaps < best.labelOverlaps ||
+              (labelOverlaps === best.labelOverlaps && totalCost < best.cost)))
+        ) {
+          best = { ...candidate, cost: totalCost, nodeOverlaps, labelOverlaps };
+        }
+      }
+      return best;
+    };
+
+    let best = evaluate(generateCandidates(edge, width, height, gap, tSteps, maxPerpendicularSteps, bounds));
+    if (best && (best.nodeOverlaps > 0 || best.labelOverlaps > 0)) {
+      const expanded = evaluate(
+        generateCandidates(edge, width, height, gap, Math.max(15, tSteps * 2), Math.max(20, maxPerpendicularSteps * 2), bounds),
+      );
+      if (
+        expanded &&
+        (expanded.nodeOverlaps < best.nodeOverlaps ||
+          (expanded.nodeOverlaps === best.nodeOverlaps &&
+            (expanded.labelOverlaps < best.labelOverlaps ||
+              (expanded.labelOverlaps === best.labelOverlaps && expanded.cost < best.cost))))
+      ) {
+        best = expanded;
+      }
+    }
+    if (!best) {
+      const first = edge.points[0] ?? [0, 0];
+      const last = edge.points[edge.points.length - 1] ?? first;
+      best = {
+        x: (first[0] + last[0]) / 2,
+        y: (first[1] + last[1]) / 2,
+        cost: 0,
+        nodeOverlaps: 0,
+        labelOverlaps: 0,
+      };
+    }
+    placements[item.index] = {
+      key: edge.key,
+      labelX: best.x,
+      labelY: best.y,
+      labelWidth: width,
+      labelHeight: height,
+    };
+    placed.push({ x: best.x, y: best.y, width, height });
+  }
+
+  return placements;
+}
