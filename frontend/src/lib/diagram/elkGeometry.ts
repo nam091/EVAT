@@ -172,6 +172,7 @@ export interface ResolveEdgeLabelOptions {
   measureLabelWidth?: (label: string) => number;
   bounds?: Pick<GraphBounds, "minX" | "minY" | "maxX" | "maxY">;
   frames?: EdgeLabelFrame[];
+  frameClearance?: number;
 }
 
 interface LabelCandidate {
@@ -360,6 +361,7 @@ export function resolveEdgeLabelPositions(
   const measure = options.measureLabelWidth ?? defaultMeasureLabelWidth;
   const bounds = options.bounds;
   const frames = options.frames ?? [];
+  const frameClearance = Math.max(gap, options.frameClearance ?? 10);
   const nodeRects = nodes.map((node) => ({ x: node.x, y: node.y, width: node.width, height: node.height }));
   const placements: EdgeLabelPlacement[] = new Array(edges.length);
 
@@ -430,26 +432,28 @@ export function resolveEdgeLabelPositions(
       let internalPenalty = 0;
       for (const frame of frames) {
         const headerHeight = frame.headerHeight ?? 44;
-        const headerRect = {
-          x: frame.x + 4,
-          y: frame.y + 4,
-          width: frame.width - 8,
-          height: headerHeight - 8,
-        };
-        if (rectsOverlap(left, top, width, height, headerRect.x, headerRect.y, headerRect.width, headerRect.height, 2)) {
-          frameOverlaps += 1;
-          continue;
+        if (headerHeight > 0) {
+          const headerRect = {
+            x: frame.x + 4,
+            y: frame.y + 4,
+            width: frame.width - 8,
+            height: headerHeight - 8,
+          };
+          if (rectsOverlap(left, top, width, height, headerRect.x, headerRect.y, headerRect.width, headerRect.height, 2)) {
+            frameOverlaps += 1;
+            continue;
+          }
         }
         const insideBody =
-          left >= frame.x + gap &&
-          left + width <= frame.x + frame.width - gap &&
-          top >= frame.y + headerHeight + gap &&
-          top + height <= frame.y + frame.height - gap;
+          left >= frame.x + frameClearance &&
+          left + width <= frame.x + frame.width - frameClearance &&
+          top >= frame.y + headerHeight + frameClearance &&
+          top + height <= frame.y + frame.height - frameClearance;
         const outsideFrame =
-          left + width <= frame.x - gap ||
-          left >= frame.x + frame.width + gap ||
-          top + height <= frame.y - gap ||
-          top >= frame.y + frame.height + gap;
+          left + width <= frame.x - frameClearance ||
+          left >= frame.x + frame.width + frameClearance ||
+          top + height <= frame.y - frameClearance ||
+          top >= frame.y + frame.height + frameClearance;
         if (internalFrames.has(frame)) {
           if (!insideBody) internalPenalty += 60_000;
         } else if (!insideBody && !outsideFrame) {

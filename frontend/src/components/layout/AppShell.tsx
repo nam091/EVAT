@@ -3,7 +3,7 @@ import { Menu, X } from "lucide-react";
 import { useRoute } from "../../lib/router";
 import { useAuthStore } from "../../stores/auth";
 import { useProjectStore } from "../../stores/project";
-import { SidebarContent } from "./Sidebar";
+import { Sidebar, SidebarContent } from "./Sidebar";
 
 export function AppShell({ children, flush = false }: { children: ReactNode; flush?: boolean }) {
   const route = useRoute();
@@ -25,12 +25,7 @@ export function AppShell({ children, flush = false }: { children: ReactNode; flu
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas" data-testid="app-shell">
-      <aside
-        className="hidden h-screen w-[228px] shrink-0 overflow-y-auto border-r border-subtle lg:block"
-        data-testid="sidebar"
-      >
-        <SidebarContent />
-      </aside>
+      <Sidebar />
 
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">

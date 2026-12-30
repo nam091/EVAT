@@ -174,6 +174,8 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
         y: Number(el.getAttribute("data-y")),
         w: Number(el.getAttribute("data-w")),
         h: Number(el.getAttribute("data-h")),
+        integrated: el.getAttribute("data-integrated-boundary") === "true",
+        boundaryName: el.getAttribute("data-boundary-name") || "",
         rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
         el,
       };
@@ -188,6 +190,7 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
       edgeCount: edgeEls.length,
       labelCount: labelEls.length,
       frameCount: frameEls.length,
+      integratedBoundaryCount: 0,
       dangling: 0,
       shortStems: 0,
       edgeNode: 0,
@@ -223,6 +226,18 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
       const badgeY = Number(badgeRect?.getAttribute("y") || 0);
       return { key: g.getAttribute("data-frame"), x, y, w, h, titleWidth, badgeWidth, badgeX, badgeY, title: titleText?.textContent || "", badge: badgeText?.textContent || "" };
     });
+    const integratedFrames = nodes
+      .filter((node) => node.integrated)
+      .map((node) => ({
+        key: node.boundaryName,
+        x: node.x - 3,
+        y: node.y - 3,
+        w: node.w + 6,
+        h: node.h + 6,
+        headerHeight: 0,
+        integrated: true,
+      }));
+    report.integratedBoundaryCount = integratedFrames.length;
     for (const frame of frames) {
       if (frame.w < frame.titleWidth + frame.badgeWidth + 24) {
         report.frameMinWidthViolations += 1;
@@ -244,6 +259,7 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
     for (const n of nodes) {
       const box = (n.el.querySelector(":scope > rect") || n.el).getBoundingClientRect();
       for (const textEl of Array.from(n.el.querySelectorAll("text"))) {
+        if (textEl.closest("[data-boundary-chip]")) continue;
         const tr = textEl.getBoundingClientRect();
         if (tr.left < box.left - 0.75 || tr.right > box.right + 0.75 || tr.top < box.top - 0.75 || tr.bottom > box.bottom + 0.75) {
           report.textOverflow += 1;
@@ -288,18 +304,20 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
         report.clippedPaths += 1;
         push("clippedLabel", l.text);
       }
-      for (const frame of frames) {
-        const headerRect = { x: frame.x + 4, y: frame.y + 4, w: frame.w - 8, h: 36 };
-        if (rectOverlapWorld(l.world, headerRect, 0)) {
-          report.labelBoundaryBorderOverlap += 1;
-          push("labelFrameHeader", `${l.text} x ${frame.title}`);
-          continue;
+      for (const frame of [...frames.map((entry) => ({ ...entry, headerHeight: 44, integrated: false })), ...integratedFrames]) {
+        if (!frame.integrated) {
+          const headerRect = { x: frame.x + 4, y: frame.y + 4, w: frame.w - 8, h: 36 };
+          if (rectOverlapWorld(l.world, headerRect, 0)) {
+            report.labelBoundaryBorderOverlap += 1;
+            push("labelFrameHeader", `${l.text} x ${frame.title}`);
+            continue;
+          }
         }
-        const gap = 6;
+        const gap = 10;
         const insideBody =
           l.world.x >= frame.x + gap &&
           l.world.x + l.world.w <= frame.x + frame.w - gap &&
-          l.world.y >= frame.y + 44 + gap &&
+          l.world.y >= frame.y + frame.headerHeight + gap &&
           l.world.y + l.world.h <= frame.y + frame.h - gap;
         const outsideFrame =
           l.world.x + l.world.w <= frame.x - gap ||
@@ -308,7 +326,7 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
           l.world.y >= frame.y + frame.h + gap;
         if (!insideBody && !outsideFrame) {
           report.labelBoundaryBorderOverlap += 1;
-          push("labelFrameBorder", `${l.text} x ${frame.title}`);
+          push(frame.integrated ? "labelIntegratedBoundary" : "labelFrameBorder", `${l.text} x ${frame.key}`);
         }
       }
     }
@@ -403,7 +421,7 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
   record(
     `geometry:${label}`,
     ok,
-    `nodes=${report.nodeCount} edges=${report.edgeCount} labels=${report.labelCount} frames=${report.frameCount} zoom=${report.zoom.toFixed(3)} (${report.zoomText}) dangling=${report.dangling} shortStems=${report.shortStems} edgeNode=${report.edgeNode} clippedPaths=${report.clippedPaths} clippedNodes=${report.clippedNodesViewport} textOverflow=${report.textOverflow} truncated=${report.nodeTextTruncated} labelNode=${report.labelNodeOverlap} labelLabel=${report.labelLabelOverlap} labelFrame=${report.labelBoundaryBorderOverlap} headerBadge=${report.headerBadgeOverlap} frameMinWidth=${report.frameMinWidthViolations} labelsAboveNodes=${report.labelsAboveNodes}${report.details.length ? ` | ${report.details.join(" ; ")}` : ""}`,
+    `nodes=${report.nodeCount} edges=${report.edgeCount} labels=${report.labelCount} frames=${report.frameCount} integrated=${report.integratedBoundaryCount} zoom=${report.zoom.toFixed(3)} (${report.zoomText}) dangling=${report.dangling} shortStems=${report.shortStems} edgeNode=${report.edgeNode} clippedPaths=${report.clippedPaths} clippedNodes=${report.clippedNodesViewport} textOverflow=${report.textOverflow} truncated=${report.nodeTextTruncated} labelNode=${report.labelNodeOverlap} labelLabel=${report.labelLabelOverlap} labelFrame=${report.labelBoundaryBorderOverlap} headerBadge=${report.headerBadgeOverlap} frameMinWidth=${report.frameMinWidthViolations} labelsAboveNodes=${report.labelsAboveNodes}${report.details.length ? ` | ${report.details.join(" ; ")}` : ""}`,
   );
   return report;
 }
@@ -548,8 +566,19 @@ async function labelQualityCheck(page) {
         y: Number(r?.getAttribute("y") || 0),
         w: Number(r?.getAttribute("width") || 0),
         h: Number(r?.getAttribute("height") || 0),
+        headerHeight: 44,
       };
     });
+    for (const g of Array.from(document.querySelectorAll('[data-node-id][data-integrated-boundary="true"]'))) {
+      frames.push({
+        key: `boundary:${g.getAttribute("data-boundary-name") || ""}`,
+        x: Number(g.getAttribute("data-x") || 0) - 3,
+        y: Number(g.getAttribute("data-y") || 0) - 3,
+        w: Number(g.getAttribute("data-w") || 0) + 6,
+        h: Number(g.getAttribute("data-h") || 0) + 6,
+        headerHeight: 0,
+      });
+    }
     const segDist = (px, py, a, b) => {
       const dx = b[0] - a[0];
       const dy = b[1] - a[1];
@@ -576,7 +605,10 @@ async function labelQualityCheck(page) {
       const ly = label.y - label.h / 2;
       for (const frame of frames) {
         const insideBody =
-          lx >= frame.x + 6 && lx + label.w <= frame.x + frame.w - 6 && ly >= frame.y + 44 + 6 && ly + label.h <= frame.y + frame.h - 6;
+          lx >= frame.x + 10 &&
+          lx + label.w <= frame.x + frame.w - 10 &&
+          ly >= frame.y + frame.headerHeight + 10 &&
+          ly + label.h <= frame.y + frame.h - 10;
         const insideOuter =
           lx >= frame.x - 1 && lx + label.w <= frame.x + frame.w + 1 && ly >= frame.y - 1 && ly + label.h <= frame.y + frame.h + 1;
         if (insideOuter && !insideBody) internalOutside.push({ text: label.text, frame: frame.key });
@@ -649,7 +681,7 @@ try {
   const demoCard = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
   record("seeded-demo-project-visible", (await demoCard.count()) === 1, "EVAT-DEMO visible after login");
   const health = await api(null, "/health");
-  record("health-version-2-3-0", health.version === "2.3.0" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
+  record("health-version-2-3-1", health.version === "2.3.1" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
   const indexResponse = await fetch(`${BASE}/`);
   const cspHeader = indexResponse.headers.get("content-security-policy") || "";
   record("csp-worker-src", cspHeader.includes("worker-src 'self' blob:"), cspHeader.slice(0, 160));
@@ -661,7 +693,7 @@ try {
   const temp = await api(leadToken, "/projects", {
     method: "POST",
     expectStatus: 201,
-    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.3.0 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
+    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.3.1 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
   });
   tempProjectId = temp.id;
   await page.goto(`${BASE}/#/projects/${tempProjectId}/ingest`, { waitUntil: "domcontentloaded" });
@@ -722,7 +754,7 @@ try {
   );
   await shot(page, "ingest-architecture-result");
 
-  note("2. Demo DFD v2.3: Level0 Trust Boundary frames, complex blocks, merged labels, geometry 1440/1280/1024, Focus, Level1 stubs, report exports");
+  note("2. Demo DFD v2.3.1: Level0 Trust Boundary frames + integrated same-name boundaries, complex blocks, merged labels, 10px border clearance, geometry 1440/1280/1024, Focus, Level1 stubs, report exports");
   await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
   await waitDiagramReady(page, { minNodes: 8 });
   await clearToasts(page);
@@ -747,21 +779,42 @@ try {
   const level0State = await page.evaluate(() => ({
     frames: document.querySelectorAll("[data-frame]").length,
     frameKeys: Array.from(document.querySelectorAll("[data-frame]")).map((el) => el.getAttribute("data-frame")).sort(),
+    integrated: Array.from(document.querySelectorAll('[data-node-id][data-integrated-boundary="true"]'))
+      .map((el) => ({ name: el.getAttribute("data-boundary-name") || "", label: el.getAttribute("data-node-label") || "" }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    outlines: document.querySelectorAll("[data-boundary-outline]").length,
+    chips: document.querySelectorAll("[data-boundary-chip]").length,
     complex: document.querySelectorAll('[data-node-id][data-complex="true"]').length,
     complexBorders: document.querySelectorAll('[data-complex-border="true"]').length,
     nodes: document.querySelectorAll("[data-node-id]").length,
     edges: document.querySelectorAll("path[data-edge-id]").length,
   }));
-  const expectedBoundaryNames = level0.boundaries.map((boundary) => boundary.name).sort();
+  const normalizeName = (value) => String(value || "").trim().toLocaleLowerCase("vi");
+  const integratedExpected = level0.boundaries
+    .filter((boundary) => {
+      if (boundary.cluster_count !== 1) return false;
+      const node = level0.nodes.find((item) => boundary.cluster_ids?.includes(item.id));
+      return Boolean(node && node.is_complex && normalizeName(node.label || node.name) === normalizeName(boundary.name));
+    })
+    .map((boundary) => boundary.name)
+    .sort((a, b) => a.localeCompare(b));
+  const expectedFrameNames = level0.boundaries
+    .map((boundary) => boundary.name)
+    .filter((name) => !integratedExpected.includes(name))
+    .sort();
   record(
     "diagram-level0-trust-boundary-frames-complex",
-    level0State.frames === level0.boundaries.length &&
-      JSON.stringify(level0State.frameKeys) === JSON.stringify(expectedBoundaryNames) &&
+    level0State.frames === expectedFrameNames.length &&
+      JSON.stringify(level0State.frameKeys) === JSON.stringify(expectedFrameNames) &&
+      JSON.stringify(level0State.integrated.map((item) => item.name)) === JSON.stringify(integratedExpected) &&
+      level0State.integrated.every((item) => normalizeName(item.label) === normalizeName(item.name)) &&
+      level0State.outlines === integratedExpected.length &&
+      level0State.chips === integratedExpected.length &&
       level0State.complex === complexBlocks.length &&
       level0State.complexBorders === complexBlocks.length &&
       level0State.nodes === level0.nodes.length &&
       level0State.edges === level0.edges.length,
-    `frames=${level0State.frames}/${level0.boundaries.length} complex=${level0State.complex}/${complexBlocks.length} borders=${level0State.complexBorders} nodes=${level0State.nodes}/${level0.nodes.length} edges=${level0State.edges}/${level0.edges.length}`,
+    `frames=${level0State.frames}/${expectedFrameNames.length} integrated=${JSON.stringify(level0State.integrated.map((item) => item.name))} outlines=${level0State.outlines} complex=${level0State.complex}/${complexBlocks.length} borders=${level0State.complexBorders} nodes=${level0State.nodes}/${level0.nodes.length} edges=${level0State.edges}/${level0.edges.length}`,
   );
   const geo1440 = await geometryCheck(page, "demo-level0-1440", { minZoom: 0.7, minNodes: level0.nodes.length, expectNodes: level0.nodes.length, expectEdges: level0.edges.length });
   record("geometry-label-boundary-overlap-0", geo1440.labelBoundaryBorderOverlap === 0 && geo1440.headerBadgeOverlap === 0, `labelFrame=${geo1440.labelBoundaryBorderOverlap} headerBadge=${geo1440.headerBadgeOverlap}`);
@@ -773,6 +826,15 @@ try {
       labelQuality.maxDistance <= 80 &&
       labelQuality.internalOutside.length === 0,
     `labels=${labelQuality.labelCount}/${labelQuality.edgeCount} merged=${labelQuality.merged.length} maxDist=${labelQuality.maxDistance} internalOutside=${labelQuality.internalOutside.length} sample=${labelQuality.merged.slice(0, 3).join(" | ")}`,
+  );
+  record(
+    "diagram-level0-no-nested-same-name-frame",
+    integratedExpected.length >= 2 &&
+      !level0State.frameKeys.includes("CORP.EVAT.LOCAL") &&
+      !level0State.frameKeys.includes("app") &&
+      level0State.integrated.some((item) => item.name === "CORP.EVAT.LOCAL") &&
+      level0State.integrated.some((item) => item.name === "app"),
+    `integrated=${level0State.integrated.map((item) => item.name).join(", ")}`,
   );
   await page.mouse.move(10, 10);
   await shot(page, "dfd-level0-1440");
@@ -1192,7 +1254,7 @@ try {
   });
   record(
     "sidebar-fixed-while-main-scrolls",
-    Boolean(scrollCheck && scrollCheck.scrollTop > 0 && scrollCheck.shiftX === 0 && scrollCheck.shiftY === 0 && Math.round(scrollCheck.width) === 228),
+    Boolean(scrollCheck && scrollCheck.scrollTop > 0 && scrollCheck.shiftX === 0 && scrollCheck.shiftY === 0 && Math.round(scrollCheck.width) === 240),
     JSON.stringify(scrollCheck),
   );
   await page.click('[data-testid="sidebar-project-select"]');
@@ -1287,6 +1349,266 @@ try {
     `${retestMenuDownload.filename} (${retestMenuDownload.size} bytes)`,
   );
   await clearToasts(page);
+
+  note("4a. Sidebar v2.3.1: measured active indicator over 5 tabs, hierarchy/badges/footer, collapse rail 240↔64 at 1440/1280, dark mode");
+  const sidebarAudit = await page.evaluate(() => {
+    const sidebar = document.querySelector('[data-testid="sidebar"]');
+    if (!sidebar) return null;
+    const style = getComputedStyle(sidebar);
+    const groups = Array.from(document.querySelectorAll('[data-testid="sidebar-group-label"]')).map((el) => (el.textContent || "").trim().toLowerCase());
+    const sidebarText = sidebar.innerText || "";
+    const badge = document.querySelector('[data-testid="sidebar-badge-verifications"]');
+    const themeBtn = document.querySelector('[data-testid="theme-toggle"]');
+    const logoutBtn = document.querySelector('[data-testid="logout-button"]');
+    return {
+      width: sidebar.getBoundingClientRect().width,
+      classes: sidebar.className,
+      borderRight: style.borderRightWidth,
+      groups,
+      footerName: (document.querySelector('[data-testid="sidebar-user-name"]')?.textContent || "").trim(),
+      footerRole: (document.querySelector('[data-testid="sidebar-user-role"]')?.textContent || "").trim(),
+      roleCount: (sidebarText.match(/Trưởng nhóm VA/g) || []).length,
+      themeText: (themeBtn?.innerText || "").trim(),
+      logoutText: (logoutBtn?.innerText || "").trim(),
+      themeTitle: themeBtn?.getAttribute("title") || "",
+      logoutTitle: logoutBtn?.getAttribute("title") || "",
+      diagramBadge: (document.querySelector('[data-testid="sidebar-badge-diagram"]')?.textContent || "").trim(),
+      verifBadge: (badge?.textContent || "").trim(),
+      badgeClasses: badge?.className || "",
+      projectSelectClasses: document.querySelector('[data-testid="sidebar-project-select"]')?.className || "",
+    };
+  });
+  record(
+    "sidebar-v231-hierarchy-footer-badges",
+    Boolean(
+      sidebarAudit &&
+        Math.round(sidebarAudit.width) === 240 &&
+        sidebarAudit.classes.includes("bg-slate-50/90") &&
+        sidebarAudit.classes.includes("border-slate-200/80") &&
+        sidebarAudit.classes.includes("dark:bg-slate-950") &&
+        sidebarAudit.classes.includes("dark:border-slate-800/80") &&
+        sidebarAudit.borderRight === "1px" &&
+        sidebarAudit.groups.length === 2 &&
+        sidebarAudit.groups[0].includes("dữ liệu & mô hình") &&
+        sidebarAudit.groups[1].includes("đánh giá & báo cáo") &&
+        sidebarAudit.footerName === "lead" &&
+        sidebarAudit.footerRole === "Trưởng nhóm VA" &&
+        sidebarAudit.roleCount === 1 &&
+        sidebarAudit.themeText === "" &&
+        sidebarAudit.logoutText === "" &&
+        sidebarAudit.themeTitle.length > 0 &&
+        sidebarAudit.logoutTitle.length > 0 &&
+        Number(sidebarAudit.diagramBadge) > 0 &&
+        Number(sidebarAudit.verifBadge) > 0 &&
+        sidebarAudit.badgeClasses.includes("text-[11px]") &&
+        sidebarAudit.badgeClasses.includes("rounded-full") &&
+        sidebarAudit.projectSelectClasses.includes("bg-white") &&
+        sidebarAudit.projectSelectClasses.includes("border-slate-200/80"),
+    ),
+    JSON.stringify(sidebarAudit),
+  );
+  const navAlignmentPlan = [
+    ["projects", '[data-testid="project-list"]'],
+    ["diagram", '[data-testid="evat-canvas"]'],
+    ["stride", '[data-testid="stride-matrix"]'],
+    ["verifications", '[data-testid="findings-table"]'],
+    ["overview", '[data-testid="tcvn-card"]'],
+  ];
+  const alignment = [];
+  for (const [key, selector] of navAlignmentPlan) {
+    await page.click(`[data-testid="nav-${key}"]`);
+    await page.waitForSelector(selector, { timeout: 15000 });
+    await page.waitForTimeout(340);
+    const measured = await page.evaluate((navKey) => {
+      const ind = document.querySelector('[data-testid="sidebar-nav-indicator"]');
+      const btn = document.querySelector(`[data-testid="nav-${navKey}"]`);
+      if (!ind || !btn) return null;
+      const a = ind.getBoundingClientRect();
+      const b = btn.getBoundingClientRect();
+      return {
+        key: navKey,
+        activeKey: ind.getAttribute("data-active-key"),
+        ariaCurrent: btn.getAttribute("aria-current"),
+        diff: Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)),
+        heightDiff: Math.abs(a.height - b.height),
+        indCenter: Number((a.top + a.height / 2).toFixed(2)),
+        btnCenter: Number((b.top + b.height / 2).toFixed(2)),
+      };
+    }, key);
+    assert(measured, `sidebar indicator missing for ${key}`);
+    alignment.push(measured);
+    if (key === "stride") {
+      await clearToasts(page);
+      await page.mouse.move(10, 10);
+      await shot(page, "sidebar-stride-light");
+    }
+    if (key === "overview") {
+      await clearToasts(page);
+      await page.mouse.move(10, 10);
+      await shot(page, "sidebar-overview-light");
+    }
+  }
+  const maxIndicatorDiff = Math.max(...alignment.map((item) => item.diff));
+  record(
+    "sidebar-active-indicator-alignment-5-tabs",
+    alignment.every((item) => item.activeKey === item.key && item.ariaCurrent === "page" && item.diff <= 2 && item.heightDiff <= 1.5) && maxIndicatorDiff <= 2,
+    `maxDiff=${maxIndicatorDiff.toFixed(2)} ${JSON.stringify(alignment)}`,
+  );
+
+  await page.click('[data-testid="theme-toggle"]');
+  await page.waitForTimeout(280);
+  const darkState = await page.evaluate(() => {
+    const sidebar = document.querySelector('[data-testid="sidebar"]');
+    return {
+      isDark: document.documentElement.classList.contains("dark"),
+      classes: sidebar?.className || "",
+      background: sidebar ? getComputedStyle(sidebar).backgroundColor : "",
+    };
+  });
+  await clearToasts(page);
+  await page.mouse.move(10, 10);
+  await shot(page, "sidebar-dark");
+  record(
+    "sidebar-dark-surface",
+    darkState.isDark && darkState.classes.includes("dark:bg-slate-950") && darkState.classes.includes("dark:border-slate-800/80"),
+    JSON.stringify(darkState),
+  );
+  await page.click('[data-testid="theme-toggle"]');
+  await page.waitForTimeout(260);
+
+  await page.click('[data-testid="sidebar-collapse-toggle"]');
+  await page.waitForFunction(() => Math.round(document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width || 0) === 64, null, { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const collapsedOverview = await page.evaluate(() => {
+    const sidebar = document.querySelector('[data-testid="sidebar"]');
+    const main = document.querySelector('[data-testid="app-main"]');
+    if (!sidebar || !main) return null;
+    const before = sidebar.getBoundingClientRect();
+    main.scrollTop = 500;
+    const after = sidebar.getBoundingClientRect();
+    return {
+      width: after.width,
+      collapsed: sidebar.getAttribute("data-collapsed"),
+      stored: localStorage.getItem("evat_sidebar_collapsed"),
+      groupLabels: document.querySelectorAll('[data-testid="sidebar-group-label"]').length,
+      indicator: Boolean(document.querySelector('[data-testid="sidebar-nav-indicator"]')),
+      dot: Boolean(document.querySelector('[data-testid="sidebar-badge-dot-verifications"]')),
+      shiftX: after.left - before.left,
+      shiftY: after.top - before.top,
+      scrollTop: main.scrollTop,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+    };
+  });
+  await page.evaluate(() => {
+    const main = document.querySelector('[data-testid="app-main"]');
+    if (main) main.scrollTop = 0;
+  });
+  record(
+    "sidebar-collapse-1440-64-240",
+    Boolean(
+      collapsedOverview &&
+        Math.round(collapsedOverview.width) === 64 &&
+        collapsedOverview.collapsed === "true" &&
+        collapsedOverview.stored === "1" &&
+        collapsedOverview.groupLabels === 0 &&
+        collapsedOverview.indicator &&
+        collapsedOverview.dot &&
+        collapsedOverview.shiftX === 0 &&
+        collapsedOverview.shiftY === 0 &&
+        collapsedOverview.scrollTop > 0 &&
+        !collapsedOverview.overflow,
+    ),
+    JSON.stringify(collapsedOverview),
+  );
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForSelector('[data-testid="sidebar"]', { timeout: 15000 });
+  await page.waitForFunction(() => Math.round(document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width || 0) === 64, null, { timeout: 5000 });
+  const persistedCollapsed = await page.evaluate(() => {
+    const sidebar = document.querySelector('[data-testid="sidebar"]');
+    return {
+      width: Math.round(sidebar?.getBoundingClientRect().width || 0),
+      collapsed: sidebar?.getAttribute("data-collapsed"),
+      stored: localStorage.getItem("evat_sidebar_collapsed"),
+      groupLabels: document.querySelectorAll('[data-testid="sidebar-group-label"]').length,
+    };
+  });
+  record(
+    "sidebar-collapse-persisted-reload",
+    persistedCollapsed.width === 64 && persistedCollapsed.collapsed === "true" && persistedCollapsed.stored === "1" && persistedCollapsed.groupLabels === 0,
+    JSON.stringify(persistedCollapsed),
+  );
+  await page.click('[data-testid="sidebar-collapse-toggle"]');
+  await page.waitForFunction(() => Math.round(document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width || 0) === 240, null, { timeout: 5000 });
+  await page.waitForTimeout(260);
+  const expandedAgain = await page.evaluate(() => ({
+    width: Math.round(document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width || 0),
+    stored: localStorage.getItem("evat_sidebar_collapsed"),
+  }));
+  record("sidebar-expand-back-240", expandedAgain.width === 240 && expandedAgain.stored === "0", JSON.stringify(expandedAgain));
+
+  await page.click('[data-testid="nav-diagram"]');
+  await waitDiagramReady(page, { minNodes: 8 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(650);
+  await waitDiagramReady(page, { minNodes: 8 });
+  const expanded1280 = await page.evaluate(() => {
+    const sidebar = document.querySelector('[data-testid="sidebar"]');
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    return {
+      sidebarWidth: sidebar ? sidebar.getBoundingClientRect().width : 0,
+      canvasWidth: canvas ? canvas.getBoundingClientRect().width : 0,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+    };
+  });
+  await page.mouse.move(10, 10);
+  await shot(page, "dfd-level0-1280-expanded");
+  await page.click('[data-testid="sidebar-collapse-toggle"]');
+  await page.waitForFunction(() => Math.round(document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width || 0) === 64, null, { timeout: 5000 });
+  await page.waitForTimeout(750);
+  const collapsed1280 = await page.evaluate(() => {
+    const sidebar = document.querySelector('[data-testid="sidebar"]');
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    return {
+      sidebarWidth: sidebar ? sidebar.getBoundingClientRect().width : 0,
+      canvasWidth: canvas ? canvas.getBoundingClientRect().width : 0,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      stored: localStorage.getItem("evat_sidebar_collapsed"),
+      zoom: parseFloat(canvas?.getAttribute("data-zoom") || "0"),
+      dot: Boolean(document.querySelector('[data-testid="sidebar-badge-dot-diagram"]')),
+    };
+  });
+  await page.hover('[data-testid="nav-diagram"]');
+  await page.waitForTimeout(240);
+  const railTooltip = await page.evaluate(() => {
+    const tip = document.querySelector('[data-testid="sidebar-tooltip-diagram"]');
+    if (!tip) return null;
+    return { text: (tip.textContent || "").trim(), opacity: getComputedStyle(tip).opacity };
+  });
+  await page.mouse.move(10, 10);
+  await shot(page, "dfd-level0-1280-collapsed");
+  record(
+    "sidebar-collapse-1280-canvas-expands",
+    Math.round(expanded1280.sidebarWidth) === 240 &&
+      Math.round(collapsed1280.sidebarWidth) === 64 &&
+      collapsed1280.canvasWidth - expanded1280.canvasWidth > 100 &&
+      !expanded1280.overflow &&
+      !collapsed1280.overflow &&
+      collapsed1280.stored === "1" &&
+      collapsed1280.zoom >= 0.7 &&
+      collapsed1280.dot &&
+      Boolean(railTooltip && railTooltip.opacity === "1" && railTooltip.text.includes("Sơ đồ DFD")),
+    JSON.stringify({ expanded1280, collapsed1280, railTooltip }),
+  );
+  await page.click('[data-testid="sidebar-collapse-toggle"]');
+  await page.waitForFunction(() => Math.round(document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width || 0) === 240, null, { timeout: 5000 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(600);
+  const restoredRail = await page.evaluate(() => ({
+    sidebarWidth: Math.round(document.querySelector('[data-testid="sidebar"]')?.getBoundingClientRect().width || 0),
+    stored: localStorage.getItem("evat_sidebar_collapsed"),
+    overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+  }));
+  record("sidebar-rail-restored-1440", restoredRail.sidebarWidth === 240 && restoredRail.stored === "0" && !restoredRail.overflow, JSON.stringify(restoredRail));
 
   note("5. STRIDE matrix: DC layers AD+Mạng, trimmed copy, segmented tabs, manual S/R cells, evidence badge + drawer");
   await page.click('[data-testid="nav-stride"]');

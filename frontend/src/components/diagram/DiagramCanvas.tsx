@@ -97,7 +97,7 @@ interface NodeShapeProps {
 }
 
 function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated, dimmed, onSelect, onOpenSubdiagram, onHover }: NodeShapeProps) {
-  const { node, x, y, width, height } = layoutNode;
+  const { node, x, y, width, height, integratedBoundary } = layoutNode;
   const clickTimerRef = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -123,8 +123,10 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
   const metaText = truncateToWidth(metaRaw, Math.max(40, width - 43 - 12 - iconReserve), NODE_META_FONT, false);
   const strokeColor = SEVERITY_COLOR[node.severity] ?? SEVERITY_COLOR.NONE;
   const Icon = iconForNode(node);
+  const boundaryChipWidth = Math.ceil(measureTextWidth("TRUST BOUNDARY", 8.5, true) + 16);
   const titleLines = [
     label,
+    integratedBoundary ? `Trust Boundary: ${integratedBoundary}` : "",
     `${roleRaw || KIND_LABELS[kindUpper] || node.kind} · ${LAYER_LABELS[node.layer] ?? node.layer}`,
     `Mức tồn dư: ${SEVERITY_LABELS[node.severity] ?? node.severity} · ${node.finding_count} phát hiện`,
     isComplex ? `Tiến trình phức hợp gồm ${node.member_count} thành phần (${node.child_cluster_count ?? 0} khối con) · ${node.attack_path_count ?? 0} đường tấn công đi qua` : "",
@@ -148,6 +150,8 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
       data-complex={isComplex ? "true" : "false"}
       data-kind={kindUpper}
       data-on-path={onPath ? "true" : "false"}
+      data-integrated-boundary={integratedBoundary ? "true" : undefined}
+      data-boundary-name={integratedBoundary}
       transform={`translate(${x},${y})`}
       opacity={dimmed ? 0.3 : 1}
       tabIndex={0}
@@ -189,6 +193,39 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
       }}
     >
       <title>{titleLines.join("\n")}</title>
+      {integratedBoundary ? (
+        <g data-boundary-chip="true">
+          <rect
+            data-boundary-outline="true"
+            x={-3}
+            y={-3}
+            width={width + 6}
+            height={height + 6}
+            rx={nodeRadius + 2}
+            fill="none"
+            stroke="var(--diagram-zone-border)"
+            strokeWidth={1}
+            strokeDasharray="5 3"
+            pointerEvents="none"
+          />
+          <g transform="translate(-3,-16)">
+            <rect
+              x={0}
+              y={0}
+              width={boundaryChipWidth}
+              height={14}
+              rx={4}
+              fill="var(--diagram-zone-badge-bg)"
+              stroke="var(--diagram-zone-border)"
+              strokeWidth={0.7}
+              strokeDasharray="3 2"
+            />
+            <text x={boundaryChipWidth / 2} y={10} fontSize={8.5} fontWeight={700} letterSpacing="0.04em" fill="var(--diagram-zone-title)" textAnchor="middle">
+              TRUST BOUNDARY
+            </text>
+          </g>
+        </g>
+      ) : null}
       <rect x={0} y={0} width={width} height={height} rx={nodeRadius} fill="var(--diagram-node-fill)" stroke={strokeColor} strokeWidth={1.5} />
       {isComplex ? (
         <rect

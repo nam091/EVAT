@@ -19,8 +19,8 @@ export const COL_GAP = 40;
 export const ROW_GAP = 40;
 export const FRAME_PAD = 24;
 export const FRAME_HEADER = 44;
-export const FRAME_GAP = 56;
-export const BAND_GAP = 64;
+export const FRAME_GAP = 64;
+export const BAND_GAP = 72;
 export const STEM = 16;
 export const OBSTACLE_MARGIN = 15.5;
 export const LABEL_HEIGHT = 20;
@@ -39,6 +39,7 @@ export interface LayoutNode {
   y: number;
   width: number;
   height: number;
+  integratedBoundary?: string;
 }
 
 export interface LayoutFrame {
@@ -116,6 +117,11 @@ interface FramePlan {
   colW: number;
   width: number;
   height: number;
+  integrated: boolean;
+}
+
+function normalizeBoundaryName(value: string): string {
+  return value.trim().toLocaleLowerCase("vi");
 }
 
 function frameOrderFromBoundaries(boundaries: Boundary[] | undefined, groups: Map<string, GraphNode[]>): string[] {
@@ -151,15 +157,16 @@ function planFrame(
   order: number,
   isSubdiagram: boolean,
   frameless = false,
+  integrated = false,
 ): FramePlan {
   const boxes = nodes.map((node) => measureNodeBox(node));
   const colW = Math.max(...boxes.map((box) => box.width), NODE_MIN_W);
   const count = nodes.length;
-  const pad = frameless ? 0 : FRAME_PAD;
-  const headerH = frameless ? 0 : FRAME_HEADER;
-  const colGap = frameless ? FRAMELESS_GAP : COL_GAP;
-  const rowGap = frameless ? FRAMELESS_GAP : ROW_GAP;
-  const minHeaderWidth = frameless ? 0 : headerMinWidth(title, count, isSubdiagram);
+  const pad = integrated ? 8 : frameless ? 0 : FRAME_PAD;
+  const headerH = integrated ? 18 : frameless ? 0 : FRAME_HEADER;
+  const colGap = integrated || frameless ? 0 : COL_GAP;
+  const rowGap = integrated || frameless ? 0 : ROW_GAP;
+  const minHeaderWidth = integrated || frameless ? 0 : headerMinWidth(title, count, isSubdiagram);
   let bestCols = 1;
   let bestScore = Number.POSITIVE_INFINITY;
   const maxCols = Math.min(4, Math.max(1, count));
@@ -174,13 +181,14 @@ function planFrame(
       bestCols = cols;
     }
   }
-  if (isSubdiagram && !frameless) bestCols = Math.min(4, Math.max(1, count));
+  if (integrated) bestCols = 1;
+  else if (isSubdiagram && !frameless) bestCols = Math.min(4, Math.max(1, count));
   const rows = Math.ceil(count / bestCols);
   const gridWidth = 2 * pad + bestCols * colW + (bestCols - 1) * colGap;
   const width = Math.max(gridWidth, minHeaderWidth);
   const height = headerH + rows * NODE_H + (rows - 1) * rowGap + pad;
   const layers = Array.from(new Set(nodes.map((node) => node.layer)));
-  return { key, title, nodes, layers, order, cols: bestCols, rows, colW, width, height };
+  return { key, title, nodes, layers, order, cols: bestCols, rows, colW, width, height, integrated };
 }
 
 let elkInstance: InstanceType<typeof ELK> | null = null;
@@ -930,10 +938,24 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
   }
   const orderedKeys = frameless ? ["__root__"] : subdiagram ? ["__subdiagram__"] : frameOrderFromBoundaries(boundaries, groups);
 
+  const integratedKeys = new Set<string>();
+  if (!frameless && !subdiagram) {
+    for (const key of orderedKeys) {
+      const groupNodes = groups.get(key) ?? [];
+      if (
+        groupNodes.length === 1 &&
+        groupNodes[0].is_complex &&
+        normalizeBoundaryName(nodeDisplayLabel(groupNodes[0])) === normalizeBoundaryName(key)
+      ) {
+        integratedKeys.add(key);
+      }
+    }
+  }
+
   const plans: FramePlan[] = orderedKeys.map((key, order) => {
     const groupNodes = groups.get(key) ?? [];
     const title = frameless ? "" : subdiagram ? frameTitle || groupNodes[0]?.trust_boundary || "Chi tiết" : key;
-    return planFrame(key, title, groupNodes, order, subdiagram, frameless);
+    return planFrame(key, title, groupNodes, order, subdiagram, frameless, integratedKeys.has(key));
   });
 
   const nodeOrders = await Promise.all(
@@ -956,7 +978,8 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
     const origin = packed.positions.get(plan.key) ?? { x: 0, y: 0 };
     const order = nodeOrders[planIndex];
     const byId = new Map(plan.nodes.map((node) => [node.id, node]));
-    if (!frameless) {
+    const integrated = plan.integrated;
+    if (!frameless && !integrated) {
       frames.push({
         key: plan.key,
         title: plan.title,
@@ -970,15 +993,25 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
         isSubdiagram: subdiagram,
       });
     }
+    const planPad = integrated ? 8 : framePad;
+    const planHeaderH = integrated ? 18 : frameHeaderH;
     order.forEach((nodeId, index) => {
       const node = byId.get(nodeId);
       if (!node) return;
       const box = measureNodeBox(node);
       const row = Math.floor(index / plan.cols);
       const col = index % plan.cols;
-      const x = origin.x + framePad + col * (plan.colW + colGap) + (plan.colW - box.width) / 2;
-      const y = origin.y + frameHeaderH + row * (NODE_H + rowGap);
-      const layoutNode: LayoutNode = { id: node.id, node, x, y, width: box.width, height: box.height };
+      const x = origin.x + planPad + col * (plan.colW + colGap) + (plan.colW - box.width) / 2;
+      const y = origin.y + planHeaderH + row * (NODE_H + rowGap);
+      const layoutNode: LayoutNode = {
+        id: node.id,
+        node,
+        x,
+        y,
+        width: box.width,
+        height: box.height,
+        integratedBoundary: integrated ? plan.title : undefined,
+      };
       layoutNodes.push(layoutNode);
       nodeById.set(node.id, layoutNode);
     });
@@ -1037,20 +1070,33 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
         labelHeight: LABEL_HEIGHT,
       };
     });
-  const placements = resolveEdgeLabelPositions(labelEdges, layoutNodes, {
-    labelHeight: LABEL_HEIGHT,
-    gap: 6,
-    tSteps: 21,
-    maxPerpendicularSteps: 10,
-    maxDisplacement: LABEL_MAX_DISPLACEMENT,
-    bounds: labelBounds,
-    frames: frames.map((frame) => ({
+  const labelFrames = [
+    ...frames.map((frame) => ({
       x: frame.x,
       y: frame.y,
       width: frame.width,
       height: frame.height,
       headerHeight: FRAME_HEADER,
     })),
+    ...layoutNodes
+      .filter((node) => Boolean(node.integratedBoundary))
+      .map((node) => ({
+        x: node.x - 3,
+        y: node.y - 3,
+        width: node.width + 6,
+        height: node.height + 6,
+        headerHeight: 0,
+      })),
+  ];
+  const placements = resolveEdgeLabelPositions(labelEdges, layoutNodes, {
+    labelHeight: LABEL_HEIGHT,
+    gap: 6,
+    frameClearance: 10,
+    tSteps: 21,
+    maxPerpendicularSteps: 10,
+    maxDisplacement: LABEL_MAX_DISPLACEMENT,
+    bounds: labelBounds,
+    frames: labelFrames,
   });
   const placementByKey = new Map(placements.map((placement) => [placement.key, placement]));
 
