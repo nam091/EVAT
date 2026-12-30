@@ -163,6 +163,7 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
     const nodeEls = Array.from(document.querySelectorAll("[data-node-id]"));
     const labelEls = Array.from(document.querySelectorAll("[data-label-for]"));
     const edgeEls = Array.from(document.querySelectorAll("path[data-edge-id]"));
+    const casingEls = Array.from(document.querySelectorAll("path[data-edge-casing]"));
     const frameEls = Array.from(document.querySelectorAll("[data-frame]"));
     const nodes = nodeEls.map((el) => {
       const mainRect = el.querySelector(":scope > rect");
@@ -203,12 +204,25 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
       labelBoundaryBorderOverlap: 0,
       headerBadgeOverlap: 0,
       frameMinWidthViolations: 0,
+      casingCount: casingEls.length,
+      casingWidthViolations: 0,
+      casingColorViolations: 0,
+      neutralDefaultEdges: 0,
+      blueDefaultEdges: 0,
+      laneOverlaps: 0,
+      maxLaneOverlap: 0,
       labelsAboveNodes: false,
       details: [],
     };
     const push = (kind, msg) => {
       if (report.details.length < 30) report.details.push(`${kind}: ${msg}`);
     };
+    const expectedCasing = document.documentElement.classList.contains("dark") ? "rgb(15, 23, 42)" : "rgb(248, 250, 252)";
+    for (const casing of casingEls) {
+      const cs = getComputedStyle(casing);
+      if (cs.strokeWidth !== "4.5px") report.casingWidthViolations += 1;
+      if (cs.stroke !== expectedCasing) report.casingColorViolations += 1;
+    }
     const frames = frameEls.map((g) => {
       const rects = g.querySelectorAll(":scope > rect");
       const texts = g.querySelectorAll(":scope > text");
@@ -355,6 +369,9 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
       const src = nodeMap.get(el.getAttribute("data-source"));
       const dst = nodeMap.get(el.getAttribute("data-target"));
       const edgeLabel = el.getAttribute("data-edge-label") || "";
+      const edgeStyle = getComputedStyle(el);
+      if (["rgb(100, 116, 139)", "rgb(148, 163, 184)"].includes(edgeStyle.stroke)) report.neutralDefaultEdges += 1;
+      if (["rgb(37, 99, 235)", "rgb(96, 165, 250)"].includes(edgeStyle.stroke)) report.blueDefaultEdges += 1;
       if (!src || !dst || points.length < 2) {
         report.dangling += 1;
         push("dangling", edgeLabel);
@@ -398,6 +415,39 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
         }
       }
     }
+    const laneSegments = [];
+    for (const el of edgeEls) {
+      const edgeId = el.getAttribute("data-edge-id") || "";
+      const edgeLabel = el.getAttribute("data-edge-label") || "";
+      const points = JSON.parse(el.getAttribute("data-points") || "[]");
+      for (let index = 0; index < points.length - 1; index += 1) {
+        const [x1, y1] = points[index];
+        const [x2, y2] = points[index + 1];
+        const vertical = Math.abs(x1 - x2) < 0.01;
+        laneSegments.push({
+          id: edgeId,
+          label: edgeLabel,
+          vertical,
+          axis: vertical ? x1 : y1,
+          a: Math.min(vertical ? y1 : x1, vertical ? y2 : x2),
+          b: Math.max(vertical ? y1 : x1, vertical ? y2 : x2),
+        });
+      }
+    }
+    for (let i = 0; i < laneSegments.length; i += 1) {
+      for (let j = i + 1; j < laneSegments.length; j += 1) {
+        const s = laneSegments[i];
+        const t = laneSegments[j];
+        if (s.id === t.id || s.vertical !== t.vertical) continue;
+        if (Math.abs(s.axis - t.axis) > 2) continue;
+        const overlap = Math.min(s.b, t.b) - Math.max(s.a, t.a);
+        if (overlap > 12) {
+          report.laneOverlaps += 1;
+          report.maxLaneOverlap = Math.max(report.maxLaneOverlap, overlap);
+          push("laneOverlap", `${s.label || s.id} <> ${t.label || t.id} overlap=${overlap.toFixed(1)}px`);
+        }
+      }
+    }
     return report;
   });
   assert(!report.error, `geometry ${label}: ${report.error || ""}`);
@@ -414,6 +464,11 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
     report.labelBoundaryBorderOverlap === 0 &&
     report.headerBadgeOverlap === 0 &&
     report.frameMinWidthViolations === 0 &&
+    report.casingCount === report.edgeCount &&
+    report.casingWidthViolations === 0 &&
+    report.casingColorViolations === 0 &&
+    report.blueDefaultEdges === 0 &&
+    report.laneOverlaps === 0 &&
     report.labelsAboveNodes === true &&
     report.zoom >= minZoom &&
     (expectNodes === null || report.nodeCount === expectNodes) &&
@@ -421,9 +476,63 @@ async function geometryCheck(page, label, { minZoom = 0.65, minNodes = 1, expect
   record(
     `geometry:${label}`,
     ok,
-    `nodes=${report.nodeCount} edges=${report.edgeCount} labels=${report.labelCount} frames=${report.frameCount} integrated=${report.integratedBoundaryCount} zoom=${report.zoom.toFixed(3)} (${report.zoomText}) dangling=${report.dangling} shortStems=${report.shortStems} edgeNode=${report.edgeNode} clippedPaths=${report.clippedPaths} clippedNodes=${report.clippedNodesViewport} textOverflow=${report.textOverflow} truncated=${report.nodeTextTruncated} labelNode=${report.labelNodeOverlap} labelLabel=${report.labelLabelOverlap} labelFrame=${report.labelBoundaryBorderOverlap} headerBadge=${report.headerBadgeOverlap} frameMinWidth=${report.frameMinWidthViolations} labelsAboveNodes=${report.labelsAboveNodes}${report.details.length ? ` | ${report.details.join(" ; ")}` : ""}`,
+    `nodes=${report.nodeCount} edges=${report.edgeCount} labels=${report.labelCount} frames=${report.frameCount} integrated=${report.integratedBoundaryCount} zoom=${report.zoom.toFixed(3)} (${report.zoomText}) dangling=${report.dangling} shortStems=${report.shortStems} edgeNode=${report.edgeNode} clippedPaths=${report.clippedPaths} clippedNodes=${report.clippedNodesViewport} textOverflow=${report.textOverflow} truncated=${report.nodeTextTruncated} labelNode=${report.labelNodeOverlap} labelLabel=${report.labelLabelOverlap} labelFrame=${report.labelBoundaryBorderOverlap} headerBadge=${report.headerBadgeOverlap} frameMinWidth=${report.frameMinWidthViolations} casings=${report.casingCount}/${report.edgeCount} neutral=${report.neutralDefaultEdges} blue=${report.blueDefaultEdges} laneOverlaps=${report.laneOverlaps} maxLaneOverlap=${report.maxLaneOverlap.toFixed(1)} labelsAboveNodes=${report.labelsAboveNodes}${report.details.length ? ` | ${report.details.join(" ; ")}` : ""}`,
   );
   return report;
+}
+
+async function findEdgePoint(page) {
+  return page.evaluate(() => {
+    const hits = Array.from(document.querySelectorAll("path[data-edge-hit-id]"));
+    const labeled = new Set(Array.from(document.querySelectorAll("[data-label-for]")).map((el) => el.getAttribute("data-label-for")));
+    hits.sort((a, b) => {
+      const la = labeled.has(a.getAttribute("data-edge-hit-id")) ? 1 : 0;
+      const lb = labeled.has(b.getAttribute("data-edge-hit-id")) ? 1 : 0;
+      return lb - la;
+    });
+    const fractions = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.15, 0.85];
+    for (const hit of hits) {
+      const id = hit.getAttribute("data-edge-hit-id");
+      const len = hit.getTotalLength();
+      if (!len) continue;
+      for (const fraction of fractions) {
+        const pt = hit.getPointAtLength(len * fraction);
+        const ctm = hit.getScreenCTM();
+        if (!ctm) continue;
+        const x = ctm.a * pt.x + ctm.c * pt.y + ctm.e;
+        const y = ctm.b * pt.x + ctm.d * pt.y + ctm.f;
+        if (x < 6 || y < 6 || x > window.innerWidth - 6 || y > window.innerHeight - 6) continue;
+        const el = document.elementFromPoint(x, y);
+        if (el === hit || (el && el.getAttribute && el.getAttribute("data-edge-hit-id") === id)) return { id, x, y };
+      }
+    }
+    return null;
+  });
+}
+
+async function findBlankCanvasPoint(page) {
+  return page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const forbidden = "[data-node-id],[data-edge-id],[data-edge-hit-id],[data-label-for],button";
+    for (const fy of [0.92, 0.08, 0.5, 0.3, 0.7, 0.15, 0.85]) {
+      for (const fx of [0.05, 0.1, 0.2, 0.8, 0.9, 0.95, 0.35, 0.65]) {
+        const x = rect.left + rect.width * fx;
+        const y = rect.top + rect.height * fy;
+        const stack = document.elementsFromPoint(x, y);
+        if (!stack.length) continue;
+        const top = stack[0];
+        const topIsBackdrop = top.classList.contains("drawer-backdrop");
+        if (!topIsBackdrop && !top.closest('[data-testid="evat-canvas"]')) continue;
+        const under = topIsBackdrop ? stack.slice(1) : stack;
+        if (under.some((el) => el.closest(forbidden))) continue;
+        const onCanvas = under.some((el) => el.closest('[data-testid="evat-canvas"]'));
+        if (onCanvas) return { x, y };
+      }
+    }
+    return null;
+  });
 }
 
 async function downloadByClick(page, clickAction, targetPath) {
@@ -681,7 +790,7 @@ try {
   const demoCard = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
   record("seeded-demo-project-visible", (await demoCard.count()) === 1, "EVAT-DEMO visible after login");
   const health = await api(null, "/health");
-  record("health-version-2-3-1", health.version === "2.3.1" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
+  record("health-version-2-3-2", health.version === "2.3.2" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
   const indexResponse = await fetch(`${BASE}/`);
   const cspHeader = indexResponse.headers.get("content-security-policy") || "";
   record("csp-worker-src", cspHeader.includes("worker-src 'self' blob:"), cspHeader.slice(0, 160));
@@ -693,7 +802,7 @@ try {
   const temp = await api(leadToken, "/projects", {
     method: "POST",
     expectStatus: 201,
-    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.3.1 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
+    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.3.2 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
   });
   tempProjectId = temp.id;
   await page.goto(`${BASE}/#/projects/${tempProjectId}/ingest`, { waitUntil: "domcontentloaded" });
@@ -754,7 +863,7 @@ try {
   );
   await shot(page, "ingest-architecture-result");
 
-  note("2. Demo DFD v2.3.1: Level0 Trust Boundary frames + integrated same-name boundaries, complex blocks, merged labels, 10px border clearance, geometry 1440/1280/1024, Focus, Level1 stubs, report exports");
+  note("2. Demo DFD v2.3.2: Level0 Trust Boundary frames + integrated same-name boundaries, complex blocks, merged labels, 10px border clearance, geometry 1440/1280/1024, Focus, Level1 stubs, report exports");
   await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
   await waitDiagramReady(page, { minNodes: 8 });
   await clearToasts(page);
@@ -870,6 +979,26 @@ try {
     level0Svg.filename === "evat-dfd-level0.svg" && level0SvgText.includes("<svg") && level0SvgText.includes('fill="#ffffff"') && level0SvgText.includes("--canvas: #ffffff") && level0SvgText.includes("External") && level0SvgText.includes("CORP.EVAT.LOCAL"),
     `${level0Svg.filename} (${level0Svg.size} bytes)`,
   );
+  const svgCasingCount = (level0SvgText.match(/data-edge-casing=/g) || []).length;
+  const svgEdgeCount = (level0SvgText.match(/data-edge-id=/g) || []).length;
+  const svgEdgeStrokes = Array.from(level0SvgText.matchAll(/data-edge-id="[^"]+"[^>]*?stroke="([^"]+)"/g)).map((match) => match[1]);
+  record(
+    "diagram-export-v232-clean-casing-svg",
+    level0SvgText.includes("--diagram-edge-casing: #ffffff") &&
+      level0SvgText.includes("--diagram-edge: #94a3b8") &&
+      level0SvgText.includes("--diagram-edge-cross: #64748b") &&
+      level0SvgText.includes("--diagram-edge-spotlight: #2563eb") &&
+      level0SvgText.includes("--diagram-edge-attack: #dc2626") &&
+      svgCasingCount === level0.edges.length &&
+      svgEdgeCount === level0.edges.length &&
+      svgEdgeStrokes.length === level0.edges.length &&
+      svgEdgeStrokes.every((stroke) => stroke === "var(--diagram-edge)" || stroke === "var(--diagram-edge-cross)") &&
+      !level0SvgText.includes("data-edge-hit-id") &&
+      !level0SvgText.includes("data-spotlight-overlay") &&
+      !level0SvgText.includes("data-spotlight-styled") &&
+      !level0SvgText.includes("data-spotlight-dimmed"),
+    `svg=${level0Svg.size} bytes casings=${svgCasingCount}/${level0.edges.length} edges=${svgEdgeCount}/${level0.edges.length} strokes=${Array.from(new Set(svgEdgeStrokes)).join(",")}`,
+  );
   await page.click('[data-testid="diagram-export-menu"]');
   await page.waitForSelector('[data-testid="export-menu"]', { timeout: 5000 });
   const level0DropdownPngPath = path.join(SHOT_DIR, "evat-dfd-level0-dropdown-3x.png");
@@ -883,6 +1012,322 @@ try {
   await clearToasts(page);
   const noOverflow1440 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   record("layout-no-horizontal-overflow-1440", noOverflow1440, "1440px");
+
+  note("2b. DFD v2.3.2: neutral edges + casing + lane separation, Spotlight hover/pin edge & node, Esc/background clear, dark mode, export clean");
+  const staticStyle = await page.evaluate(() => {
+    const edges = Array.from(document.querySelectorAll("path[data-edge-id]"));
+    const casings = Array.from(document.querySelectorAll("path[data-edge-casing]"));
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const legend = document.querySelector('[data-testid="diagram-legend"]');
+    const swatch = (label) => {
+      const span = Array.from(legend?.querySelectorAll("span") || []).find((el) => (el.textContent || "").includes(label));
+      const inner = span?.querySelector("span");
+      return inner ? getComputedStyle(inner).backgroundColor : "";
+    };
+    const strokes = {};
+    for (const edge of edges) {
+      const stroke = getComputedStyle(edge).stroke;
+      strokes[stroke] = (strokes[stroke] || 0) + 1;
+    }
+    const casingOk = casings.length === edges.length && casings.every((el) => {
+      const cs = getComputedStyle(el);
+      return cs.strokeWidth === "4.5px" && cs.stroke === "rgb(248, 250, 252)";
+    });
+    return {
+      edges: edges.length,
+      casings: casings.length,
+      casingOk,
+      strokes,
+      blueEdges: Object.keys(strokes).filter((stroke) => stroke === "rgb(37, 99, 235)" || stroke === "rgb(96, 165, 250)").length,
+      legendText: (legend?.textContent || "").replace(/\s+/g, " ").trim(),
+      swatchQuanSat: swatch("Quan sát"),
+      swatchCatBien: swatch("Cắt biên"),
+      swatchSpotlight: swatch("Spotlight"),
+      spotlightEnabled: canvas?.getAttribute("data-spotlight-enabled"),
+      spotlightKind: canvas?.getAttribute("data-spotlight-kind"),
+    };
+  });
+  record(
+    "diagram-v232-neutral-casing-legend",
+    staticStyle.edges === level0.edges.length &&
+      staticStyle.casings === level0.edges.length &&
+      staticStyle.casingOk &&
+      staticStyle.blueEdges === 0 &&
+      Object.keys(staticStyle.strokes).every((stroke) => ["rgb(100, 116, 139)", "rgb(148, 163, 184)"].includes(stroke)) &&
+      staticStyle.legendText.includes("Quan sát") &&
+      staticStyle.legendText.includes("Suy luận [Inferred]") &&
+      staticStyle.legendText.includes("Cắt biên") &&
+      staticStyle.legendText.includes("Spotlight / ghim") &&
+      staticStyle.swatchQuanSat === "rgb(148, 163, 184)" &&
+      staticStyle.swatchCatBien === "rgb(100, 116, 139)" &&
+      staticStyle.swatchSpotlight === "rgb(37, 99, 235)" &&
+      staticStyle.spotlightEnabled === "true" &&
+      staticStyle.spotlightKind === "",
+    JSON.stringify(staticStyle),
+  );
+  record(
+    "diagram-v232-lanes-separated",
+    geo1440.laneOverlaps === 0 && geo1440.maxLaneOverlap === 0 && geo1440.casingCount === geo1440.edgeCount && geo1440.casingWidthViolations === 0 && geo1440.casingColorViolations === 0 && geo1440.neutralDefaultEdges === geo1440.edgeCount,
+    `laneOverlaps=${geo1440.laneOverlaps} maxLaneOverlap=${geo1440.maxLaneOverlap.toFixed(1)} casings=${geo1440.casingCount}/${geo1440.edgeCount} neutral=${geo1440.neutralDefaultEdges}/${geo1440.edgeCount}`,
+  );
+  record("diagram-v232-zoom-1440", geo1440.zoom >= 0.95, `zoom=${geo1440.zoom.toFixed(3)} (${geo1440.zoomText})`);
+
+  await page.click('[data-testid="theme-toggle"]');
+  await page.waitForTimeout(280);
+  const darkEdgePoint = await findEdgePoint(page);
+  assert(darkEdgePoint, "Không tìm thấy điểm hover cạnh ở dark mode");
+  await page.mouse.move(darkEdgePoint.x, darkEdgePoint.y);
+  await page.waitForTimeout(280);
+  const darkSpotlight = await page.evaluate((edgeId) => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const active = document.querySelector(`path[data-edge-id="${edgeId}"]`);
+    const casing = document.querySelector("path[data-edge-casing]");
+    const groups = Array.from(document.querySelectorAll("[data-edge-group]"));
+    const cs = active ? getComputedStyle(active) : null;
+    return {
+      isDark: document.documentElement.classList.contains("dark"),
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      id: canvas?.getAttribute("data-spotlight-id"),
+      stroke: cs?.stroke,
+      width: parseFloat(cs?.strokeWidth || "0"),
+      casingStroke: casing ? getComputedStyle(casing).stroke : null,
+      dimmed: groups.filter((g) => g.getAttribute("data-edge-group") !== edgeId && parseFloat(getComputedStyle(g).opacity) <= 0.2).length,
+    };
+  }, darkEdgePoint.id);
+  record(
+    "diagram-v232-dark-spotlight-casing",
+    darkSpotlight.isDark &&
+      darkSpotlight.kind === "edge" &&
+      darkSpotlight.id === darkEdgePoint.id &&
+      darkSpotlight.stroke === "rgb(96, 165, 250)" &&
+      darkSpotlight.width >= 2.2 &&
+      darkSpotlight.casingStroke === "rgb(15, 23, 42)" &&
+      darkSpotlight.dimmed === level0.edges.length - 1,
+    JSON.stringify(darkSpotlight),
+  );
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(220);
+  await page.click('[data-testid="theme-toggle"]');
+  await page.waitForTimeout(280);
+
+  const edgePoint = await findEdgePoint(page);
+  assert(edgePoint, "Không tìm thấy điểm hover cạnh");
+  await page.mouse.move(edgePoint.x, edgePoint.y);
+  await page.waitForTimeout(280);
+  const edgeHover = await page.evaluate((edgeId) => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const active = document.querySelector(`path[data-edge-id="${edgeId}"]`);
+    const activeGroup = active?.closest("[data-edge-group]");
+    const groups = Array.from(document.querySelectorAll("[data-edge-group]"));
+    const labels = Array.from(document.querySelectorAll("[data-label-for]"));
+    const activeLabel = document.querySelector(`[data-label-for="${edgeId}"]`);
+    const overlayLayer = document.querySelector('[data-layer="spotlight-edges"]');
+    const viewport = document.querySelector('[data-testid="evat-viewport"]');
+    const layerIndex = (layer) => Array.from(viewport?.children || []).indexOf(layer);
+    const overlayGroup = document.querySelector(`[data-spotlight-overlay="${edgeId}"]`);
+    const overlayPaths = overlayGroup ? Array.from(overlayGroup.querySelectorAll("path")) : [];
+    const cs = active ? getComputedStyle(active) : null;
+    return {
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      id: canvas?.getAttribute("data-spotlight-id"),
+      pinned: canvas?.getAttribute("data-spotlight-pinned"),
+      stroke: cs?.stroke,
+      width: parseFloat(cs?.strokeWidth || "0"),
+      activeOpacity: activeGroup ? parseFloat(getComputedStyle(activeGroup).opacity) : null,
+      dimmedEdges: groups.filter((g) => g.getAttribute("data-edge-group") !== edgeId && parseFloat(getComputedStyle(g).opacity) <= 0.2).length,
+      labelCount: labels.length,
+      hasActiveLabel: Boolean(activeLabel),
+      activeLabelOpacity: activeLabel ? parseFloat(getComputedStyle(activeLabel).opacity) : null,
+      dimmedLabels: labels.filter((l) => l.getAttribute("data-label-for") !== edgeId && parseFloat(getComputedStyle(l).opacity) <= 0.2).length,
+      endpoints: document.querySelectorAll("[data-spotlight-endpoint]").length,
+      overlay: document.querySelectorAll(`[data-spotlight-overlay="${edgeId}"]`).length,
+      overlayStroke: overlayPaths.length ? getComputedStyle(overlayPaths[overlayPaths.length - 1]).stroke : null,
+      overlayAboveNodes: Boolean(overlayLayer && layerIndex(overlayLayer) > layerIndex(document.querySelector('[data-layer="nodes"]')) && layerIndex(overlayLayer) < layerIndex(document.querySelector('[data-layer="labels"]'))),
+    };
+  }, edgePoint.id);
+  record(
+    "diagram-v232-hover-edge-spotlight",
+    edgeHover.kind === "edge" &&
+      edgeHover.id === edgePoint.id &&
+      edgeHover.pinned === "false" &&
+      edgeHover.stroke === "rgb(37, 99, 235)" &&
+      edgeHover.width >= 2.2 &&
+      edgeHover.activeOpacity === 1 &&
+      edgeHover.dimmedEdges === level0.edges.length - 1 &&
+      edgeHover.hasActiveLabel &&
+      edgeHover.activeLabelOpacity === 1 &&
+      edgeHover.dimmedLabels === edgeHover.labelCount - 1 &&
+      edgeHover.endpoints === 2 &&
+      edgeHover.overlay === 1 &&
+      edgeHover.overlayStroke === "rgb(37, 99, 235)" &&
+      edgeHover.overlayAboveNodes,
+    JSON.stringify(edgeHover),
+  );
+  await shot(page, "dfd-level0-spotlight-edge");
+
+  await page.mouse.click(edgePoint.x, edgePoint.y);
+  await page.waitForTimeout(450);
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(300);
+  const edgePin = await page.evaluate((edgeId) => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const active = document.querySelector(`path[data-edge-id="${edgeId}"]`);
+    const groups = Array.from(document.querySelectorAll("[data-edge-group]"));
+    const cs = active ? getComputedStyle(active) : null;
+    return {
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      id: canvas?.getAttribute("data-spotlight-id"),
+      pinned: canvas?.getAttribute("data-spotlight-pinned"),
+      stroke: cs?.stroke,
+      width: parseFloat(cs?.strokeWidth || "0"),
+      dimmedEdges: groups.filter((g) => g.getAttribute("data-edge-group") !== edgeId && parseFloat(getComputedStyle(g).opacity) <= 0.2).length,
+      overlay: document.querySelectorAll(`[data-spotlight-overlay="${edgeId}"]`).length,
+    };
+  }, edgePoint.id);
+  record(
+    "diagram-v232-pin-edge-persists",
+    edgePin.kind === "edge" && edgePin.id === edgePoint.id && edgePin.pinned === "true" && edgePin.stroke === "rgb(37, 99, 235)" && edgePin.width >= 2.2 && edgePin.dimmedEdges === level0.edges.length - 1 && edgePin.overlay === 1,
+    JSON.stringify(edgePin),
+  );
+  await shot(page, "dfd-level0-spotlight-edge-pinned");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(420);
+  const clearedByEsc = await page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const groups = Array.from(document.querySelectorAll("[data-edge-group]"));
+    const labels = Array.from(document.querySelectorAll("[data-label-for]"));
+    return {
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      pinned: canvas?.getAttribute("data-spotlight-pinned"),
+      minEdgeOpacity: Math.min(...groups.map((g) => parseFloat(getComputedStyle(g).opacity))),
+      minLabelOpacity: Math.min(...labels.map((l) => parseFloat(getComputedStyle(l).opacity))),
+      endpoints: document.querySelectorAll("[data-spotlight-endpoint]").length,
+      overlay: document.querySelectorAll("[data-spotlight-overlay]").length,
+      selectionRings: document.querySelectorAll("[data-selection-ring]").length,
+    };
+  });
+  record(
+    "diagram-v232-esc-clears-pin",
+    clearedByEsc.kind === "" && clearedByEsc.pinned === "false" && clearedByEsc.minEdgeOpacity === 1 && clearedByEsc.minLabelOpacity === 1 && clearedByEsc.endpoints === 0 && clearedByEsc.overlay === 0 && clearedByEsc.selectionRings === 0,
+    JSON.stringify(clearedByEsc),
+  );
+
+  const fwNode = page.locator('[data-node-id][data-node-label="fw-edge"]').first();
+  const fwNodeId = await fwNode.getAttribute("data-node-id");
+  await fwNode.hover();
+  await page.waitForTimeout(280);
+  const nodeHover = await page.evaluate((nodeId) => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const groups = Array.from(document.querySelectorAll("[data-edge-group]"));
+    const labels = Array.from(document.querySelectorAll("[data-label-for]"));
+    const nodes = Array.from(document.querySelectorAll("[data-node-id]"));
+    const edges = Array.from(document.querySelectorAll("path[data-edge-id]"));
+    const connectedIds = new Set();
+    const neighborIds = new Set([nodeId]);
+    for (const edge of edges) {
+      const source = edge.getAttribute("data-source");
+      const target = edge.getAttribute("data-target");
+      if (source === nodeId || target === nodeId) {
+        connectedIds.add(edge.getAttribute("data-edge-id"));
+        if (source === nodeId) neighborIds.add(target);
+        if (target === nodeId) neighborIds.add(source);
+      }
+    }
+    const connected = groups.filter((g) => connectedIds.has(g.getAttribute("data-edge-group")));
+    const unrelated = groups.filter((g) => !connectedIds.has(g.getAttribute("data-edge-group")));
+    const activeNode = document.querySelector(`[data-node-id="${nodeId}"]`);
+    const nodeStates = nodes.map((n) => ({ id: n.getAttribute("data-node-id"), opacity: parseFloat(getComputedStyle(n).opacity) }));
+    return {
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      id: canvas?.getAttribute("data-spotlight-id"),
+      pinned: canvas?.getAttribute("data-spotlight-pinned"),
+      connectedCount: connectedIds.size,
+      connectedOn: connected.every((g) => {
+        const path = g.querySelector("path[data-edge-id]");
+        const cs = path ? getComputedStyle(path) : null;
+        return parseFloat(getComputedStyle(g).opacity) === 1 && cs?.stroke === "rgb(37, 99, 235)" && parseFloat(cs?.strokeWidth || "0") >= 2.1;
+      }),
+      unrelatedDim: unrelated.length > 0 && unrelated.every((g) => parseFloat(getComputedStyle(g).opacity) <= 0.2),
+      overlays: document.querySelectorAll("[data-spotlight-overlay-kind='node']").length,
+      activeNodeOpacity: activeNode ? parseFloat(getComputedStyle(activeNode).opacity) : null,
+      activeNodeMarked: activeNode?.getAttribute("data-spotlight-node") === "true",
+      neighborsOn: nodeStates.filter((n) => neighborIds.has(n.id)).every((n) => n.opacity === 1),
+      unrelatedNodesDim: nodeStates.filter((n) => !neighborIds.has(n.id)).length > 0 && nodeStates.filter((n) => !neighborIds.has(n.id)).every((n) => n.opacity < 1),
+      activeLabelsOn: labels.filter((l) => connectedIds.has(l.getAttribute("data-label-for"))).every((l) => parseFloat(getComputedStyle(l).opacity) === 1),
+      unrelatedLabelsDim: labels.filter((l) => !connectedIds.has(l.getAttribute("data-label-for"))).every((l) => parseFloat(getComputedStyle(l).opacity) <= 0.2),
+    };
+  }, fwNodeId);
+  record(
+    "diagram-v232-hover-node-spotlight",
+    nodeHover.kind === "node" &&
+      nodeHover.id === fwNodeId &&
+      nodeHover.pinned === "false" &&
+      nodeHover.connectedCount >= 2 &&
+      nodeHover.connectedOn &&
+      nodeHover.unrelatedDim &&
+      nodeHover.overlays === nodeHover.connectedCount &&
+      nodeHover.activeNodeOpacity === 1 &&
+      nodeHover.activeNodeMarked &&
+      nodeHover.neighborsOn &&
+      nodeHover.unrelatedNodesDim &&
+      nodeHover.activeLabelsOn &&
+      nodeHover.unrelatedLabelsDim,
+    JSON.stringify(nodeHover),
+  );
+
+  await fwNode.click();
+  await page.waitForTimeout(500);
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(300);
+  const nodePin = await page.evaluate((nodeId) => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const edges = Array.from(document.querySelectorAll("path[data-edge-id]"));
+    const connectedIds = new Set();
+    for (const edge of edges) {
+      if (edge.getAttribute("data-source") === nodeId || edge.getAttribute("data-target") === nodeId) connectedIds.add(edge.getAttribute("data-edge-id"));
+    }
+    const groups = Array.from(document.querySelectorAll("[data-edge-group]"));
+    return {
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      id: canvas?.getAttribute("data-spotlight-id"),
+      pinned: canvas?.getAttribute("data-spotlight-pinned"),
+      connectedCount: connectedIds.size,
+      connectedOn: groups.filter((g) => connectedIds.has(g.getAttribute("data-edge-group"))).every((g) => parseFloat(getComputedStyle(g).opacity) === 1),
+      unrelatedDim: groups.filter((g) => !connectedIds.has(g.getAttribute("data-edge-group"))).every((g) => parseFloat(getComputedStyle(g).opacity) <= 0.2),
+      overlays: document.querySelectorAll("[data-spotlight-overlay-kind='node']").length,
+    };
+  }, fwNodeId);
+  record(
+    "diagram-v232-pin-node-persists",
+    nodePin.kind === "node" && nodePin.id === fwNodeId && nodePin.pinned === "true" && nodePin.connectedCount >= 2 && nodePin.connectedOn && nodePin.unrelatedDim && nodePin.overlays === nodePin.connectedCount,
+    JSON.stringify(nodePin),
+  );
+  await shot(page, "dfd-level0-spotlight-node");
+  const blankPoint = await findBlankCanvasPoint(page);
+  assert(blankPoint, "Không tìm thấy điểm nền trống trên canvas");
+  await page.mouse.click(blankPoint.x, blankPoint.y);
+  await page.waitForTimeout(520);
+  const clearedByBackground = await page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const groups = Array.from(document.querySelectorAll("[data-edge-group]"));
+    const labels = Array.from(document.querySelectorAll("[data-label-for]"));
+    return {
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      pinned: canvas?.getAttribute("data-spotlight-pinned"),
+      minEdgeOpacity: Math.min(...groups.map((g) => parseFloat(getComputedStyle(g).opacity))),
+      minLabelOpacity: Math.min(...labels.map((l) => parseFloat(getComputedStyle(l).opacity))),
+      endpoints: document.querySelectorAll("[data-spotlight-endpoint]").length,
+      overlay: document.querySelectorAll("[data-spotlight-overlay]").length,
+      selectionRings: document.querySelectorAll("[data-selection-ring]").length,
+    };
+  });
+  record(
+    "diagram-v232-background-click-clears-pin",
+    clearedByBackground.kind === "" && clearedByBackground.pinned === "false" && clearedByBackground.minEdgeOpacity === 1 && clearedByBackground.minLabelOpacity === 1 && clearedByBackground.endpoints === 0 && clearedByBackground.overlay === 0 && clearedByBackground.selectionRings === 0,
+    JSON.stringify(clearedByBackground),
+  );
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(220);
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(650);
@@ -996,7 +1441,29 @@ try {
     `pills=${subState.pills.length} unique=${new Set(stubNodes).size} multi=${stubMulti.length} sample=${stubMulti[0]?.text || ""}`,
   );
   record("diagram-level1-nodes", subState.nodes === corpBlock.cluster_ids.length, `nodes=${subState.nodes}/${corpBlock.cluster_ids.length} edges=${subState.edges}`);
+  const level1EdgePoint = await findEdgePoint(page);
+  assert(level1EdgePoint, "Không tìm thấy điểm hover cạnh Level 1");
+  await page.mouse.move(level1EdgePoint.x, level1EdgePoint.y);
+  await page.waitForTimeout(260);
+  const level1Spotlight = await page.evaluate((edgeId) => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    const active = document.querySelector(`path[data-edge-id="${edgeId}"]`);
+    const cs = active ? getComputedStyle(active) : null;
+    return {
+      enabled: canvas?.getAttribute("data-spotlight-enabled"),
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      id: canvas?.getAttribute("data-spotlight-id"),
+      width: parseFloat(cs?.strokeWidth || "0"),
+      overlay: document.querySelectorAll(`[data-spotlight-overlay="${edgeId}"]`).length,
+    };
+  }, level1EdgePoint.id);
+  record(
+    "diagram-v232-level1-spotlight",
+    level1Spotlight.enabled === "true" && level1Spotlight.kind === "edge" && level1Spotlight.id === level1EdgePoint.id && level1Spotlight.width >= 2.2 && level1Spotlight.overlay === 1,
+    JSON.stringify(level1Spotlight),
+  );
   await page.mouse.move(10, 10);
+  await page.waitForTimeout(220);
   await shot(page, "dfd-level1-corp-breadcrumb");
 
   await page.click('[data-testid="diagram-more-menu"]');
@@ -1040,6 +1507,28 @@ try {
   const attackEdgesExpected = demoGraph.edges.filter((edge) => attackPathClusters.has(edge.source) && attackPathClusters.has(edge.target)).length;
   record("diagram-attack-mode", onPathNodes === attackPathClusters.size && attackNodeCount === attackPathClusters.size, `onPathNodes=${onPathNodes} nodes=${attackNodeCount} expected=${attackPathClusters.size}`);
   await geometryCheck(page, "demo-attack-1440", { minZoom: 0.7, minNodes: attackPathClusters.size, expectNodes: attackPathClusters.size, expectEdges: attackEdgesExpected });
+  const attackEdgePoint = await findEdgePoint(page);
+  if (attackEdgePoint) {
+    await page.mouse.move(attackEdgePoint.x, attackEdgePoint.y);
+    await page.waitForTimeout(240);
+  }
+  const attackSpotlight = await page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    return {
+      enabled: canvas?.getAttribute("data-spotlight-enabled"),
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      id: canvas?.getAttribute("data-spotlight-id"),
+      overlays: document.querySelectorAll("[data-spotlight-overlay]").length,
+      attackStroke: getComputedStyle(document.querySelector("path.sim-flow-pulse") || document.body).stroke,
+    };
+  });
+  record(
+    "attack-mode-spotlight-disabled",
+    attackSpotlight.enabled === "false" && attackSpotlight.kind === "" && attackSpotlight.id === "" && attackSpotlight.overlays === 0,
+    JSON.stringify(attackSpotlight),
+  );
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(200);
   const attackDash = await page.evaluate(() => {
     const el = document.querySelector("path.sim-flow-pulse");
     if (!el) return null;
@@ -1070,7 +1559,7 @@ try {
   const attackSvgText = readFileSync(attackSvgPath, "utf8");
   record(
     "diagram-export-attack-path-svg",
-    attackSvg.filename === "evat-dfd-attack-path.svg" && attackSvgText.includes("<svg") && attackSvgText.includes('fill="#ffffff"') && attackSvgText.includes("stroke-dasharray") && attackSvgText.includes("e11d48") && !attackSvgText.includes("animation"),
+    attackSvg.filename === "evat-dfd-attack-path.svg" && attackSvgText.includes("<svg") && attackSvgText.includes('fill="#ffffff"') && attackSvgText.includes("stroke-dasharray") && attackSvgText.includes("dc2626") && !attackSvgText.includes("animation"),
     `${attackSvg.filename} (${attackSvg.size} bytes)`,
   );
   await clearToasts(page);
@@ -1155,6 +1644,27 @@ try {
       bannerRect.y + bannerRect.height > legendRect.y,
   );
   record("what-if-banner-not-overlap-legend", bannerRect !== null && legendRect !== null && !bannerOverlapsLegend, `banner=${JSON.stringify(bannerRect)} legend=${JSON.stringify(legendRect)}`);
+  const whatIfEdgePoint = await findEdgePoint(page);
+  if (whatIfEdgePoint) {
+    await page.mouse.move(whatIfEdgePoint.x, whatIfEdgePoint.y);
+    await page.waitForTimeout(240);
+  }
+  const whatIfSpotlight = await page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="evat-canvas"]');
+    return {
+      enabled: canvas?.getAttribute("data-spotlight-enabled"),
+      kind: canvas?.getAttribute("data-spotlight-kind"),
+      id: canvas?.getAttribute("data-spotlight-id"),
+      overlays: document.querySelectorAll("[data-spotlight-overlay]").length,
+    };
+  });
+  record(
+    "what-if-spotlight-disabled",
+    whatIfSpotlight.enabled === "false" && whatIfSpotlight.kind === "" && whatIfSpotlight.id === "" && whatIfSpotlight.overlays === 0,
+    JSON.stringify(whatIfSpotlight),
+  );
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(200);
   await shot(page, "dfd-what-if-eliminated-paths");
   record("what-if-canvas-banner", (await page.locator('[data-testid="what-if-result-banner"]').innerText()).includes("Nét đứt xanh"), "banner + dashed green");
   await page.click('[data-testid="what-if-clear-result-banner"]');
@@ -1350,7 +1860,7 @@ try {
   );
   await clearToasts(page);
 
-  note("4a. Sidebar v2.3.1: measured active indicator over 5 tabs, hierarchy/badges/footer, collapse rail 240↔64 at 1440/1280, dark mode");
+  note("4a. Sidebar v2.3.2: measured active indicator over 5 tabs, hierarchy/badges/footer, collapse rail 240↔64 at 1440/1280, dark mode");
   const sidebarAudit = await page.evaluate(() => {
     const sidebar = document.querySelector('[data-testid="sidebar"]');
     if (!sidebar) return null;
@@ -1376,6 +1886,7 @@ try {
       verifBadge: (badge?.textContent || "").trim(),
       badgeClasses: badge?.className || "",
       projectSelectClasses: document.querySelector('[data-testid="sidebar-project-select"]')?.className || "",
+      versionText: (document.querySelector('[data-testid="sidebar-version"]')?.textContent || "").trim(),
     };
   });
   record(
@@ -1403,7 +1914,8 @@ try {
         sidebarAudit.badgeClasses.includes("text-[11px]") &&
         sidebarAudit.badgeClasses.includes("rounded-full") &&
         sidebarAudit.projectSelectClasses.includes("bg-white") &&
-        sidebarAudit.projectSelectClasses.includes("border-slate-200/80"),
+        sidebarAudit.projectSelectClasses.includes("border-slate-200/80") &&
+        sidebarAudit.versionText.includes("2.3.2"),
     ),
     JSON.stringify(sidebarAudit),
   );
@@ -1594,7 +2106,7 @@ try {
       !expanded1280.overflow &&
       !collapsed1280.overflow &&
       collapsed1280.stored === "1" &&
-      collapsed1280.zoom >= 0.7 &&
+      collapsed1280.zoom >= 0.9 &&
       collapsed1280.dot &&
       Boolean(railTooltip && railTooltip.opacity === "1" && railTooltip.text.includes("Sơ đồ DFD")),
     JSON.stringify({ expanded1280, collapsed1280, railTooltip }),

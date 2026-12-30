@@ -28,9 +28,11 @@ svg {
   --diagram-node-name: #0f172a;
   --diagram-node-sub: #475569;
   --diagram-node-meta: #64748b;
-  --diagram-edge: #475569;
-  --diagram-edge-cross: #2563eb;
-  --diagram-edge-attack: #e11d48;
+  --diagram-edge: #94a3b8;
+  --diagram-edge-cross: #64748b;
+  --diagram-edge-spotlight: #2563eb;
+  --diagram-edge-attack: #dc2626;
+  --diagram-edge-casing: #ffffff;
   --diagram-label-bg: #ffffff;
   --diagram-label-border: #cbd5e1;
   --diagram-label-text: #334155;
@@ -66,6 +68,30 @@ export function buildExportSvgString(svg: SVGSVGElement, layout: DiagramLayout, 
   clone.setAttribute("viewBox", dims.viewBox);
   clone.querySelectorAll("[data-selection-ring]").forEach((el) => el.remove());
   clone.querySelectorAll("[data-export-ignore]").forEach((el) => el.remove());
+  clone.querySelectorAll("[data-edge-hit-id]").forEach((el) => el.remove());
+  clone.querySelectorAll("[data-spotlight-overlay]").forEach((el) => el.remove());
+  clone.querySelectorAll("[data-spotlight-endpoint]").forEach((el) => el.remove());
+  clone.querySelectorAll('[data-spotlight-dimmed="true"]').forEach((el) => {
+    el.setAttribute("opacity", "1");
+    el.removeAttribute("data-spotlight-dimmed");
+  });
+  clone.querySelectorAll('[data-spotlight-styled="edge"]').forEach((el) => {
+    const boundary = el.getAttribute("data-boundary") === "true";
+    el.setAttribute("stroke", boundary ? "var(--diagram-edge-cross)" : "var(--diagram-edge)");
+    el.setAttribute("stroke-width", "1.5");
+    el.setAttribute("marker-end", boundary ? "url(#evat-arrow-cross)" : "url(#evat-arrow)");
+    el.removeAttribute("data-spotlight-styled");
+    el.removeAttribute("data-spotlight-direction");
+  });
+  clone.querySelectorAll('[data-spotlight-styled="label"]').forEach((el) => {
+    el.setAttribute("stroke", "var(--diagram-label-border)");
+    el.setAttribute("stroke-width", "0.8");
+    el.removeAttribute("data-spotlight-styled");
+  });
+  clone.removeAttribute("data-spotlight-enabled");
+  clone.removeAttribute("data-spotlight-kind");
+  clone.removeAttribute("data-spotlight-id");
+  clone.removeAttribute("data-spotlight-pinned");
   const viewport = clone.querySelector('[data-testid="evat-viewport"]');
   if (viewport) viewport.setAttribute("transform", "translate(0,0) scale(1)");
   const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");

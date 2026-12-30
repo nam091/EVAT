@@ -1547,6 +1547,7 @@ export function DiagramPage({ project }: { project: Project }) {
               pathEdgeIds={attackOverlay.edgeIds}
               whatIfEliminatedNodeIds={whatIfOverlay.nodeIds}
               whatIfEliminatedEdgeIds={whatIfOverlay.edgeIds}
+              whatIfActive={Boolean(whatIfResult)}
               selectedNodeId={selectedNodeId}
               selectedEdgeId={selectedEdgeId}
               onSelectNode={(id) => {
@@ -1556,6 +1557,10 @@ export function DiagramPage({ project }: { project: Project }) {
               onSelectEdge={(id) => {
                 setSelectedNodeId(null);
                 setSelectedEdgeId(id);
+              }}
+              onClearSelection={() => {
+                setSelectedNodeId(null);
+                setSelectedEdgeId(null);
               }}
               onOpenSubdiagram={canOpenSubdiagram ? openSubdiagram : undefined}
               fitKey={`${fitNonce}:${subcluster ? subcluster.id : "main"}:${mode}:${focusKey}:${layersKey}`}

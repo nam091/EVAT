@@ -94,9 +94,11 @@
   --diagram-node-sub: #475569;
   --diagram-node-meta: #64748b;
   --diagram-node-fill: #ffffff;
-  --diagram-edge: #475569;
-  --diagram-edge-cross: #2563eb;
-  --diagram-edge-attack: #e11d48;
+  --diagram-edge: #94a3b8;
+  --diagram-edge-cross: #64748b;
+  --diagram-edge-spotlight: #2563eb;
+  --diagram-edge-attack: #dc2626;
+  --diagram-edge-casing: #f8fafc;
   --diagram-label-bg: #ffffff;
   --diagram-label-border: #cbd5e1;
   --diagram-label-text: #334155;
@@ -156,9 +158,11 @@
   --diagram-node-sub: #94a3b8;
   --diagram-node-meta: #94a3b8;
   --diagram-node-fill: #1e293b;
-  --diagram-edge: #94a3b8;
-  --diagram-edge-cross: #60a5fa;
-  --diagram-edge-attack: #fb7185;
+  --diagram-edge: #64748b;
+  --diagram-edge-cross: #64748b;
+  --diagram-edge-spotlight: #60a5fa;
+  --diagram-edge-attack: #dc2626;
+  --diagram-edge-casing: #0f172a;
   --diagram-label-bg: #1e293b;
   --diagram-label-border: #475569;
   --diagram-label-text: #e2e8f0;
@@ -435,7 +439,13 @@
 }
 
 .diagram-node {
-  transition: filter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    filter 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms ease;
+}
+.diagram-edge-group,
+.diagram-edge-label {
+  transition: opacity 150ms ease;
 }
 .diagram-node:hover {
   filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.18));
@@ -497,7 +507,9 @@
   .toast-item,
   .kpi-bar-fill,
   .sidebar-nav-indicator,
-  .diagram-node {
+  .diagram-node,
+  .diagram-edge-group,
+  .diagram-edge-label {
     transition: none !important;
   }
   .modal-panel,

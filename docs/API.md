@@ -1,4 +1,4 @@
-# EVAT v2.3.1 — Tài liệu API
+# EVAT v2.3.2 — Tài liệu API
 
 - **Base URL**: `http://<host>:<port>/api/v1` (mặc định local `http://127.0.0.1:8090/api/v1`; Docker qua Nginx `http://localhost:8080/api/v1`).
 - **OpenAPI/Swagger** (khi backend chạy): `/api/docs`, `/api/openapi.json`.
@@ -16,13 +16,13 @@
 ```
 
 - **Phân quyền**: `VA_LEAD` và `VA_ENGINEER` đọc/ghi dữ liệu dự án; `DEV_INFRA` chỉ đọc (`403 READ_ONLY_ROLE` khi ghi); `PLATFORM_ADMIN` chỉ dùng `/admin/*` và bị `403 PLATFORM_ADMIN_NO_PROJECT_ACCESS` ở mọi API dự án.
-- **Phạm vi v2.3.1**: giữ toàn bộ bất biến v2.2.0 (không endpoint Attack Tree, không endpoint/bảng lưu What-If, không endpoint xuất Word `.docx`); bổ sung `GET /projects/{project_id}/bundle`, `POST /projects/import-bundle` (portable bundle `.evat.zip`), `GET /projects/{project_id}/export/retest-diff.xlsx` (+ alias `/retest-diff.xlsx`), `GET /projects/{project_id}/retest-diff?baseline_id=&current_id=`, `POST /projects/{project_id}/verifications/import-excel` (round-trip Excel xác minh), Level 0 có `boundaries` khung Trust Boundary và CỔNG BIÊN dedupe theo node/cụm đích.
+- **Phạm vi v2.3.2**: giữ toàn bộ bất biến v2.2.0 (không endpoint Attack Tree, không endpoint/bảng lưu What-If, không endpoint xuất Word `.docx`); bổ sung `GET /projects/{project_id}/bundle`, `POST /projects/import-bundle` (portable bundle `.evat.zip`), `GET /projects/{project_id}/export/retest-diff.xlsx` (+ alias `/retest-diff.xlsx`), `GET /projects/{project_id}/retest-diff?baseline_id=&current_id=`, `POST /projects/{project_id}/verifications/import-excel` (round-trip Excel xác minh), Level 0 có `boundaries` khung Trust Boundary và CỔNG BIÊN dedupe theo node/cụm đích. v2.3.2 chỉ bump phiên bản `2.3.2` (health) và thay đổi hiển thị DFD phía client (Spotlight, casing, tách làn, xuất báo cáo) — không thay đổi endpoint/schema.
 
 ## 1. Health & Auth
 
 | Method | Path | Quyền | Mô tả |
 | --- | --- | --- | --- |
-| `GET` | `/health` | Công khai | Trạng thái DB, RLS **10 bảng dự án**, phiên bản `2.3.1`, feature flags |
+| `GET` | `/health` | Công khai | Trạng thái DB, RLS **10 bảng dự án**, phiên bản `2.3.2`, feature flags |
 | `POST` | `/auth/login` | Công khai | Đăng nhập, trả JWT + thông tin người dùng |
 | `GET` | `/auth/me` | Đã đăng nhập | Thông tin người dùng + flags + phiên bản |
 | `GET` | `/auth/demo-accounts` | Công khai | Danh sách tài khoản demo (khi `EVAT_SEED_DEMO_USERS=true`) |
@@ -54,13 +54,13 @@ Content-Type: application/json
 }
 ```
 
-**Health mẫu (v2.3.1)**
+**Health mẫu (v2.3.2)**
 
 ```json
 {
   "status": "ok",
   "db": true,
-  "version": "2.3.1",
+  "version": "2.3.2",
   "app_name": "EVAT — Evidence-based Vulnerability Assessment & Threat modeling",
   "rls_enabled_tables": 10,
   "rls_expected_tables": 10,
@@ -442,7 +442,7 @@ POST /api/v1/projects/{project_id}/snapshots
 {"label": "Baseline trước đánh giá", "kind": "BASELINE"}
 ```
 
-**Retest diff (rút gọn, số liệu demo v2.3.1)**
+**Retest diff (rút gọn, số liệu demo v2.3.2)**
 
 ```json
 {

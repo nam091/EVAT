@@ -15,14 +15,15 @@ export const NODE_MAX_W = 276;
 export const NODE_FONT = 12.5;
 export const NODE_ROLE_FONT = 10.5;
 export const NODE_META_FONT = 10;
-export const COL_GAP = 40;
-export const ROW_GAP = 40;
+export const COL_GAP = 72;
+export const ROW_GAP = 56;
 export const FRAME_PAD = 24;
 export const FRAME_HEADER = 44;
 export const FRAME_GAP = 64;
 export const BAND_GAP = 72;
 export const STEM = 16;
 export const OBSTACLE_MARGIN = 15.5;
+export const EDGE_LANE_GAP = 18;
 export const LABEL_HEIGHT = 20;
 export const LABEL_FONT = 10.5;
 export const LABEL_MAX_DISPLACEMENT = 84;
@@ -320,7 +321,11 @@ async function orderNodesWithElk(nodes: GraphNode[], edges: GraphEdge[], signal?
       "elk.algorithm": "layered",
       "elk.direction": "DOWN",
       "elk.spacing.nodeNode": "28",
+      "elk.spacing.edgeEdge": "20",
+      "elk.spacing.edgeNode": "18",
       "elk.layered.spacing.nodeNodeBetweenLayers": "34",
+      "elk.layered.spacing.edgeEdgeBetweenLayers": "20",
+      "elk.layered.spacing.edgeNodeBetweenLayers": "18",
       "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
       "elk.separateConnectedComponents": "true",
       "elk.randomSeed": "7",
@@ -668,6 +673,8 @@ function buildGridRouter(
   xsSet.add(coordKey(maxX));
   ysSet.add(coordKey(minY));
   ysSet.add(coordKey(maxY));
+  for (let x = minX; x <= maxX; x += EDGE_LANE_GAP) xsSet.add(coordKey(x));
+  for (let y = minY; y <= maxY; y += EDGE_LANE_GAP) ysSet.add(coordKey(y));
   const xs = Array.from(xsSet).sort((a, b) => a - b);
   const ys = Array.from(ysSet).sort((a, b) => a - b);
   const nx = xs.length;
@@ -744,7 +751,24 @@ function simplifyOrthogonal(points: [number, number][]): [number, number][] {
 }
 
 const TURN_COST = 28;
-const USAGE_PENALTY = 1.7;
+const USAGE_PENALTY = 14;
+const LANE_PROXIMITY = 6;
+
+function horizontalUsageNear(router: GridRouter, iy: number, cellX: number): number {
+  let total = 0;
+  const y = router.ys[iy];
+  for (let jy = iy; jy >= 0 && y - router.ys[jy] < LANE_PROXIMITY; jy -= 1) total += router.hUsage[jy * (router.nx - 1) + cellX];
+  for (let jy = iy + 1; jy < router.ny && router.ys[jy] - y < LANE_PROXIMITY; jy += 1) total += router.hUsage[jy * (router.nx - 1) + cellX];
+  return total;
+}
+
+function verticalUsageNear(router: GridRouter, ix: number, cellY: number): number {
+  let total = 0;
+  const x = router.xs[ix];
+  for (let jx = ix; jx >= 0 && x - router.xs[jx] < LANE_PROXIMITY; jx -= 1) total += router.vUsage[cellY * router.nx + jx];
+  for (let jx = ix + 1; jx < router.nx && router.xs[jx] - x < LANE_PROXIMITY; jx += 1) total += router.vUsage[cellY * router.nx + jx];
+  return total;
+}
 
 function routeBetweenPorts(router: GridRouter, sourcePort: Port, targetPort: Port): [number, number][] {
   const sx = coordKey(sourcePort.stub[0]);
@@ -805,19 +829,19 @@ function routeBetweenPorts(router: GridRouter, sourcePort: Port, targetPort: Por
       let length = 0;
       if (nd === 0) {
         blocked = router.hBlocked[iy * (nx - 1) + ix];
-        usage = router.hUsage[iy * (nx - 1) + ix];
+        usage = horizontalUsageNear(router, iy, ix);
         length = router.xs[ix + 1] - router.xs[ix];
       } else if (nd === 1) {
         blocked = router.hBlocked[iy * (nx - 1) + (ix - 1)];
-        usage = router.hUsage[iy * (nx - 1) + (ix - 1)];
+        usage = horizontalUsageNear(router, iy, ix - 1);
         length = router.xs[ix] - router.xs[ix - 1];
       } else if (nd === 2) {
         blocked = router.vBlocked[iy * nx + ix];
-        usage = router.vUsage[iy * nx + ix];
+        usage = verticalUsageNear(router, ix, iy);
         length = router.ys[iy + 1] - router.ys[iy];
       } else {
         blocked = router.vBlocked[(iy - 1) * nx + ix];
-        usage = router.vUsage[(iy - 1) * nx + ix];
+        usage = verticalUsageNear(router, ix, iy - 1);
         length = router.ys[iy] - router.ys[iy - 1];
       }
       if (blocked) continue;

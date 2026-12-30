@@ -335,12 +335,12 @@ export function SidebarContent({
               className="rounded-full border border-subtle bg-canvas px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-none text-muted"
               data-testid="sidebar-version"
             >
-              v2.3.1
+              v2.3.2
             </span>
           </div>
         ) : (
           <span data-testid="sidebar-version" className="sr-only">
-            v2.3.1
+            v2.3.2
           </span>
         )}
         {onToggleCollapse ? (

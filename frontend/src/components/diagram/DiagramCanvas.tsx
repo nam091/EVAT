@@ -79,6 +79,8 @@ function iconForNode(node: GraphNode) {
   return Box;
 }
 
+type SpotlightTarget = { kind: "node" | "edge"; id: string } | null;
+
 function pointsToPath(points: [number, number][]): string {
   if (points.length === 0) return "";
   return points.map((point, index) => `${index === 0 ? "M" : "L"}${point[0].toFixed(1)} ${point[1].toFixed(1)}`).join(" ");
@@ -91,12 +93,15 @@ interface NodeShapeProps {
   onPath: boolean;
   whatIfEliminated?: boolean;
   dimmed: boolean;
+  spotlightEndpoint?: boolean;
+  spotlightNodeActive?: boolean;
+  spotlightDimmed?: boolean;
   onSelect: (id: string) => void;
   onOpenSubdiagram?: (id: string) => void;
   onHover: (id: string | null) => void;
 }
 
-function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated, dimmed, onSelect, onOpenSubdiagram, onHover }: NodeShapeProps) {
+function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated, dimmed, spotlightEndpoint, spotlightNodeActive, spotlightDimmed, onSelect, onOpenSubdiagram, onHover }: NodeShapeProps) {
   const { node, x, y, width, height, integratedBoundary } = layoutNode;
   const clickTimerRef = useRef<number | null>(null);
   useEffect(
@@ -152,6 +157,8 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
       data-on-path={onPath ? "true" : "false"}
       data-integrated-boundary={integratedBoundary ? "true" : undefined}
       data-boundary-name={integratedBoundary}
+      data-spotlight-node={spotlightNodeActive ? "true" : undefined}
+      data-spotlight-dimmed={spotlightDimmed ? "true" : undefined}
       transform={`translate(${x},${y})`}
       opacity={dimmed ? 0.3 : 1}
       tabIndex={0}
@@ -285,6 +292,20 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
         />
       ) : null}
 
+      {spotlightEndpoint ? (
+        <rect
+          data-spotlight-endpoint="true"
+          x={-3}
+          y={-3}
+          width={width + 6}
+          height={height + 6}
+          rx={nodeRadius + 3}
+          fill="none"
+          stroke="var(--diagram-edge-spotlight)"
+          strokeWidth={1.8}
+          pointerEvents="none"
+        />
+      ) : null}
       {selected ? (
         <rect
           data-selection-ring="true"
@@ -386,10 +407,12 @@ interface DiagramCanvasProps {
   pathEdgeIds: Set<string>;
   whatIfEliminatedNodeIds?: Set<string>;
   whatIfEliminatedEdgeIds?: Set<string>;
+  whatIfActive?: boolean;
   selectedNodeId: string | null;
   selectedEdgeId: string | null;
   onSelectNode: (id: string) => void;
   onSelectEdge: (id: string) => void;
+  onClearSelection?: () => void;
   onOpenSubdiagram?: (id: string) => void;
   fitKey: string;
   svgRef: RefObject<SVGSVGElement>;
@@ -405,10 +428,12 @@ export function DiagramCanvas({
   pathEdgeIds,
   whatIfEliminatedNodeIds,
   whatIfEliminatedEdgeIds,
+  whatIfActive = false,
   selectedNodeId,
   selectedEdgeId,
   onSelectNode,
   onSelectEdge,
+  onClearSelection,
   onOpenSubdiagram,
   fitKey,
   svgRef,
@@ -422,7 +447,9 @@ export function DiagramCanvas({
   const [dragging, setDragging] = useState(false);
   const [hoverNodeId, setHoverNodeId] = useState<string | null>(null);
   const [hoverEdgeId, setHoverEdgeId] = useState<string | null>(null);
-  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; panX: number; panY: number } | null>(null);
+  const [pinnedSpotlight, setPinnedSpotlight] = useState<SpotlightTarget>(null);
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; panX: number; panY: number; moved: boolean } | null>(null);
+  const spotlightEnabled = !attackMode && !whatIfActive;
 
   useEffect(() => {
     const element = containerRef.current;
@@ -450,7 +477,41 @@ export function DiagramCanvas({
   useEffect(() => {
     setHoverNodeId(null);
     setHoverEdgeId(null);
+    setPinnedSpotlight(null);
   }, [layout]);
+
+  useEffect(() => {
+    if (!spotlightEnabled) {
+      setHoverNodeId(null);
+      setHoverEdgeId(null);
+      setPinnedSpotlight(null);
+    }
+  }, [spotlightEnabled]);
+
+  useEffect(() => {
+    if (!selectedNodeId && !selectedEdgeId) {
+      setPinnedSpotlight(null);
+      setHoverNodeId(null);
+      setHoverEdgeId(null);
+    }
+  }, [selectedNodeId, selectedEdgeId]);
+
+  const clearSpotlight = useCallback(() => {
+    setPinnedSpotlight(null);
+    setHoverNodeId(null);
+    setHoverEdgeId(null);
+    onClearSelection?.();
+  }, [onClearSelection]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (!pinnedSpotlight && !selectedNodeId && !selectedEdgeId) return;
+      clearSpotlight();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [clearSpotlight, pinnedSpotlight, selectedEdgeId, selectedNodeId]);
 
   const zoomAt = useCallback((factor: number, centerX: number, centerY: number) => {
     setTransform((prev) => {
@@ -489,13 +550,14 @@ export function DiagramCanvas({
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (event.button !== 0) return;
     const target = event.target as Element | null;
-    if (target?.closest("[data-node-id],[data-edge-id],[data-label-for]")) return;
+    if (target?.closest("[data-node-id],[data-edge-id],[data-edge-hit-id],[data-label-for]")) return;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       panX: transform.panX,
       panY: transform.panY,
+      moved: false,
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     setDragging(true);
@@ -506,6 +568,7 @@ export function DiagramCanvas({
     if (!drag || drag.pointerId !== event.pointerId) return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) > 3) dragRef.current = { ...drag, moved: true };
     setTransform((prev) => ({ ...prev, panX: drag.panX + dx, panY: drag.panY + dy }));
   };
 
@@ -517,17 +580,81 @@ export function DiagramCanvas({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    if (!drag.moved && (pinnedSpotlight || selectedNodeId || selectedEdgeId)) clearSpotlight();
   };
 
-  const neighborIds = useMemo(() => {
-    if (!hoverNodeId || !layout.nodes.some((node) => node.id === hoverNodeId)) return null;
-    const set = new Set<string>([hoverNodeId]);
+  const activeSpotlight: SpotlightTarget = useMemo(() => {
+    if (!spotlightEnabled) return null;
+    if (hoverEdgeId && layout.edges.some((edge) => edge.id === hoverEdgeId)) return { kind: "edge", id: hoverEdgeId };
+    if (hoverNodeId && layout.nodes.some((node) => node.id === hoverNodeId)) return { kind: "node", id: hoverNodeId };
+    return pinnedSpotlight;
+  }, [hoverEdgeId, hoverNodeId, layout.edges, layout.nodes, pinnedSpotlight, spotlightEnabled]);
+  const activeEdgeId = activeSpotlight?.kind === "edge" ? activeSpotlight.id : null;
+  const activeNodeId = activeSpotlight?.kind === "node" ? activeSpotlight.id : null;
+  const spotlightNodeIds = useMemo(() => {
+    if (!activeNodeId) return null;
+    const set = new Set<string>([activeNodeId]);
     for (const edge of layout.edges) {
-      if (edge.edge.source === hoverNodeId) set.add(edge.edge.target);
-      if (edge.edge.target === hoverNodeId) set.add(edge.edge.source);
+      if (edge.edge.source === activeNodeId) set.add(edge.edge.target);
+      if (edge.edge.target === activeNodeId) set.add(edge.edge.source);
     }
     return set;
-  }, [hoverNodeId, layout.edges]);
+  }, [activeNodeId, layout.edges]);
+  const spotlightEdgeIds = useMemo(() => {
+    const set = new Set<string>();
+    if (activeEdgeId) set.add(activeEdgeId);
+    if (activeNodeId) {
+      for (const edge of layout.edges) {
+        if (edge.edge.source === activeNodeId || edge.edge.target === activeNodeId) set.add(edge.id);
+      }
+    }
+    return set;
+  }, [activeEdgeId, activeNodeId, layout.edges]);
+  const spotlightEndpointIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!activeEdgeId) return set;
+    const edge = layout.edges.find((item) => item.id === activeEdgeId);
+    if (edge) {
+      set.add(edge.edge.source);
+      set.add(edge.edge.target);
+    }
+    return set;
+  }, [activeEdgeId, layout.edges]);
+  const spotlightEdgeList = useMemo(
+    () => layout.edges.filter((edge) => spotlightEdgeIds.has(edge.id)),
+    [layout.edges, spotlightEdgeIds],
+  );
+
+  const handleHoverNode = useCallback(
+    (id: string | null) => {
+      if (!spotlightEnabled) return;
+      if (id !== null) setHoverEdgeId(null);
+      setHoverNodeId(id);
+    },
+    [spotlightEnabled],
+  );
+  const handleHoverEdge = useCallback(
+    (id: string | null) => {
+      if (!spotlightEnabled) return;
+      if (id !== null) setHoverNodeId(null);
+      setHoverEdgeId(id);
+    },
+    [spotlightEnabled],
+  );
+  const handleSelectNode = useCallback(
+    (id: string) => {
+      if (spotlightEnabled) setPinnedSpotlight({ kind: "node", id });
+      onSelectNode(id);
+    },
+    [onSelectNode, spotlightEnabled],
+  );
+  const handleSelectEdge = useCallback(
+    (id: string) => {
+      if (spotlightEnabled) setPinnedSpotlight({ kind: "edge", id });
+      onSelectEdge(id);
+    },
+    [onSelectEdge, spotlightEnabled],
+  );
 
   const zoomPercent = Math.round(transform.scale * 100);
 
@@ -548,16 +675,20 @@ export function DiagramCanvas({
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge)]" />
+            <span className="inline-block h-[1.5px] w-4 rounded bg-[var(--diagram-edge)]" />
             Quan sát
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-0 w-4 border-t-2 border-dashed border-[var(--diagram-edge)]" />
+            <span className="inline-block h-0 w-4 border-t-[1.5px] border-dashed border-[var(--diagram-edge)]" />
             Suy luận [Inferred]
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge-cross)]" />
+            <span className="inline-block h-[1.5px] w-4 rounded bg-[var(--diagram-edge-cross)]" />
             Cắt biên
+          </span>
+          <span className="inline-flex items-center gap-1" data-testid="legend-spotlight">
+            <span className="inline-block h-0.5 w-4 rounded bg-[var(--diagram-edge-spotlight)]" />
+            Spotlight / ghim
           </span>
           {attackMode ? (
             <span className="inline-flex items-center gap-1 font-semibold text-danger">
@@ -574,6 +705,10 @@ export function DiagramCanvas({
         data-zoom={transform.scale.toFixed(4)}
         data-pan-x={transform.panX.toFixed(2)}
         data-pan-y={transform.panY.toFixed(2)}
+        data-spotlight-enabled={spotlightEnabled ? "true" : "false"}
+        data-spotlight-kind={activeSpotlight?.kind ?? ""}
+        data-spotlight-id={activeSpotlight?.id ?? ""}
+        data-spotlight-pinned={pinnedSpotlight ? "true" : "false"}
         width={size.width || 800}
         height={size.height || 600}
         className={cn("h-full w-full touch-none select-none", dragging ? "cursor-grabbing" : "cursor-grab")}
@@ -593,6 +728,9 @@ export function DiagramCanvas({
           </marker>
           <marker id="evat-arrow-attack" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
             <path d="M0,0.6 L8,4 L0,7.4 Z" fill="var(--diagram-edge-attack)" />
+          </marker>
+          <marker id="evat-arrow-spotlight" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+            <path d="M0,0.6 L8,4 L0,7.4 Z" fill="var(--diagram-edge-spotlight)" />
           </marker>
           <marker id="evat-arrow-primary" viewBox="0 0 8 8" refX="7.2" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
             <path d="M0,0.6 L8,4 L0,7.4 Z" fill="var(--primary)" />
@@ -614,10 +752,21 @@ export function DiagramCanvas({
                 onPath={pathEdgeIds.has(layoutEdge.id)}
                 whatIfEliminated={whatIfEliminatedEdgeIds?.has(layoutEdge.id) ?? false}
                 selected={selectedEdgeId === layoutEdge.id}
-                hovered={hoverEdgeId === layoutEdge.id}
-                hoverNodeId={hoverNodeId}
-                onSelect={onSelectEdge}
-                onHover={setHoverEdgeId}
+                spotlightEnabled={spotlightEnabled}
+                spotlighted={spotlightEdgeIds.has(layoutEdge.id)}
+                spotlightPrimary={activeEdgeId === layoutEdge.id}
+                spotlightDimmed={spotlightEnabled && activeSpotlight !== null && !spotlightEdgeIds.has(layoutEdge.id)}
+                spotlightDirection={
+                  activeNodeId
+                    ? layoutEdge.edge.source === activeNodeId
+                      ? "out"
+                      : layoutEdge.edge.target === activeNodeId
+                        ? "in"
+                        : undefined
+                    : undefined
+                }
+                onSelect={handleSelectEdge}
+                onHover={handleHoverEdge}
               />
             ))}
           </g>
@@ -625,8 +774,8 @@ export function DiagramCanvas({
           <g data-layer="nodes">
             {layout.nodes.map((layoutNode) => {
               const nodeId = layoutNode.id;
-              const dimmed =
-                (attackMode && !pathNodeIds.has(nodeId)) || (neighborIds !== null && !neighborIds.has(nodeId));
+              const spotlightDimmed = spotlightEnabled && activeNodeId !== null && spotlightNodeIds !== null && !spotlightNodeIds.has(nodeId);
+              const dimmed = attackMode ? !pathNodeIds.has(nodeId) : spotlightDimmed;
               return (
                 <NodeShape
                   key={nodeId}
@@ -636,13 +785,48 @@ export function DiagramCanvas({
                   onPath={pathNodeIds.has(nodeId)}
                   whatIfEliminated={whatIfEliminatedNodeIds?.has(nodeId) ?? false}
                   dimmed={dimmed}
-                  onSelect={onSelectNode}
+                  spotlightEndpoint={spotlightEndpointIds.has(nodeId)}
+                  spotlightNodeActive={activeNodeId === nodeId}
+                  spotlightDimmed={spotlightDimmed}
+                  onSelect={handleSelectNode}
                   onOpenSubdiagram={onOpenSubdiagram}
-                  onHover={setHoverNodeId}
+                  onHover={handleHoverNode}
                 />
               );
             })}
           </g>
+
+          {spotlightEnabled && spotlightEdgeList.length > 0 ? (
+            <g data-layer="spotlight-edges" pointerEvents="none">
+              {spotlightEdgeList.map((layoutEdge) => {
+                const d = pointsToPath(layoutEdge.points);
+                const direction = activeNodeId
+                  ? layoutEdge.edge.source === activeNodeId
+                    ? "out"
+                    : layoutEdge.edge.target === activeNodeId
+                      ? "in"
+                      : undefined
+                  : undefined;
+                const width = activeEdgeId === layoutEdge.id ? 2.5 : direction === "out" ? 2.4 : 2.1;
+                const inferred = layoutEdge.edge.provenance === "INFERRED" && layoutEdge.edge.status !== "CONFIRMED";
+                return (
+                  <g key={layoutEdge.id} data-spotlight-overlay={layoutEdge.id} data-spotlight-overlay-kind={activeNodeId ? "node" : "edge"}>
+                    <path d={d} fill="none" stroke="var(--diagram-edge-casing)" strokeWidth={4.5} strokeLinejoin="round" strokeLinecap="round" />
+                    <path
+                      d={d}
+                      fill="none"
+                      stroke="var(--diagram-edge-spotlight)"
+                      strokeWidth={width}
+                      strokeDasharray={inferred ? "7 4" : undefined}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      markerEnd="url(#evat-arrow-spotlight)"
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          ) : null}
 
           <g data-layer="labels">
             {layout.edges
@@ -654,8 +838,10 @@ export function DiagramCanvas({
                   attackMode={attackMode}
                   onPath={pathEdgeIds.has(layoutEdge.id)}
                   selected={selectedEdgeId === layoutEdge.id}
-                  hoverNodeId={hoverNodeId}
-                  onSelect={onSelectEdge}
+                  spotlighted={spotlightEnabled && spotlightEdgeIds.has(layoutEdge.id)}
+                  spotlightDimmed={spotlightEnabled && activeSpotlight !== null && !spotlightEdgeIds.has(layoutEdge.id)}
+                  onSelect={handleSelectEdge}
+                  onHover={handleHoverEdge}
                 />
               ))}
           </g>
@@ -720,8 +906,11 @@ function EdgeShape({
   onPath,
   whatIfEliminated,
   selected,
-  hovered,
-  hoverNodeId,
+  spotlightEnabled,
+  spotlighted,
+  spotlightPrimary,
+  spotlightDimmed,
+  spotlightDirection,
   onSelect,
   onHover,
 }: {
@@ -730,8 +919,11 @@ function EdgeShape({
   onPath: boolean;
   whatIfEliminated?: boolean;
   selected: boolean;
-  hovered: boolean;
-  hoverNodeId: string | null;
+  spotlightEnabled: boolean;
+  spotlighted: boolean;
+  spotlightPrimary: boolean;
+  spotlightDimmed: boolean;
+  spotlightDirection?: "in" | "out";
   onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
 }) {
@@ -739,26 +931,43 @@ function EdgeShape({
   const d = pointsToPath(points);
   const inferred = edge.provenance === "INFERRED" && edge.status !== "CONFIRMED";
   const boundary = Boolean(edge.is_boundary_crossing);
-  const dimmed =
-    (attackMode && !onPath) || (hoverNodeId !== null && edge.source !== hoverNodeId && edge.target !== hoverNodeId);
-  const stroke = selected
-    ? "var(--primary)"
-    : onPath
-      ? "var(--diagram-edge-attack)"
-      : boundary
-        ? "var(--diagram-edge-cross)"
-        : "var(--diagram-edge)";
-  const marker = selected
-    ? "url(#evat-arrow-primary)"
-    : onPath
-      ? "url(#evat-arrow-attack)"
-      : boundary
-        ? "url(#evat-arrow-cross)"
-        : "url(#evat-arrow)";
-  const strokeWidth = selected ? 2.6 : onPath ? 2.3 : hovered ? 2.1 : boundary ? 1.8 : 1.5;
+  const isSpotlight = spotlightEnabled && spotlighted;
+  const dimmed = (attackMode && !onPath) || spotlightDimmed;
+  const dimOpacity = spotlightDimmed ? 0.15 : 0.16;
+  let stroke = boundary ? "var(--diagram-edge-cross)" : "var(--diagram-edge)";
+  let marker = boundary ? "url(#evat-arrow-cross)" : "url(#evat-arrow)";
+  let strokeWidth = 1.5;
+  if (selected && !isSpotlight) {
+    stroke = "var(--primary)";
+    marker = "url(#evat-arrow-primary)";
+    strokeWidth = 2.6;
+  } else if (isSpotlight) {
+    stroke = "var(--diagram-edge-spotlight)";
+    marker = "url(#evat-arrow-spotlight)";
+    strokeWidth = spotlightPrimary ? 2.5 : spotlightDirection === "out" ? 2.4 : 2.1;
+  } else if (onPath) {
+    stroke = "var(--diagram-edge-attack)";
+    marker = "url(#evat-arrow-attack)";
+    strokeWidth = 2.3;
+  }
 
   return (
-    <g opacity={dimmed ? 0.16 : 1}>
+    <g
+      data-edge-group={edge.id}
+      className="diagram-edge-group"
+      opacity={dimmed ? dimOpacity : 1}
+      data-spotlight-dimmed={spotlightDimmed ? "true" : undefined}
+    >
+      <path
+        data-edge-casing={edge.id}
+        d={d}
+        fill="none"
+        stroke="var(--diagram-edge-casing)"
+        strokeWidth={4.5}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        pointerEvents="none"
+      />
       <path
         data-edge-id={edge.id}
         data-edge-label={layoutEdge.displayLabel}
@@ -768,6 +977,8 @@ function EdgeShape({
         data-provenance={edge.provenance}
         data-status={edge.status}
         data-boundary={boundary ? "true" : "false"}
+        data-spotlight-styled={isSpotlight ? "edge" : undefined}
+        data-spotlight-direction={spotlightDirection}
         d={d}
         fill="none"
         stroke={stroke}
@@ -805,6 +1016,7 @@ function EdgeShape({
         />
       ) : null}
       <path
+        data-edge-hit-id={edge.id}
         d={d}
         fill="none"
         stroke="transparent"
@@ -828,19 +1040,23 @@ function EdgeLabel({
   attackMode,
   onPath,
   selected,
-  hoverNodeId,
+  spotlighted,
+  spotlightDimmed,
   onSelect,
+  onHover,
 }: {
   layoutEdge: LayoutEdge;
   attackMode: boolean;
   onPath: boolean;
   selected: boolean;
-  hoverNodeId: string | null;
+  spotlighted: boolean;
+  spotlightDimmed: boolean;
   onSelect: (id: string) => void;
+  onHover: (id: string | null) => void;
 }) {
   const { edge, displayLabel, labelX, labelY, labelWidth, labelHeight } = layoutEdge;
-  const dimmed =
-    (attackMode && !onPath) || (hoverNodeId !== null && edge.source !== hoverNodeId && edge.target !== hoverNodeId);
+  const dimmed = (attackMode && !onPath) || spotlightDimmed;
+  const dimOpacity = spotlightDimmed ? 0.15 : 0.2;
   const textWidth = measureTextWidth(displayLabel, LABEL_FONT, true);
   const fits = textWidth <= labelWidth - 8;
   const text = fits ? displayLabel : truncateToWidth(displayLabel, labelWidth - 8, LABEL_FONT, true);
@@ -852,22 +1068,27 @@ function EdgeLabel({
       data-label-w={labelWidth}
       data-label-h={labelHeight}
       data-label-text={displayLabel}
+      className="diagram-edge-label"
+      data-spotlight-dimmed={spotlightDimmed ? "true" : undefined}
       transform={`translate(${(labelX - labelWidth / 2).toFixed(2)},${(labelY - labelHeight / 2).toFixed(2)})`}
-      opacity={dimmed ? 0.2 : 1}
+      opacity={dimmed ? dimOpacity : 1}
       style={{ cursor: "pointer" }}
       onClick={(event) => {
         event.stopPropagation();
         onSelect(edge.id);
       }}
       onPointerDown={(event) => event.stopPropagation()}
+      onMouseEnter={() => onHover(edge.id)}
+      onMouseLeave={() => onHover(null)}
     >
       <rect
         width={labelWidth}
         height={labelHeight}
         rx={5}
         fill="var(--diagram-label-bg)"
-        stroke={selected ? "var(--primary)" : "var(--diagram-label-border)"}
-        strokeWidth={selected ? 1.4 : 0.8}
+        stroke={selected ? "var(--primary)" : spotlighted ? "var(--diagram-edge-spotlight)" : "var(--diagram-label-border)"}
+        strokeWidth={selected ? 1.4 : spotlighted ? 1.1 : 0.8}
+        data-spotlight-styled={spotlighted ? "label" : undefined}
       />
       <text
         x={labelWidth / 2}
