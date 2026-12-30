@@ -47,8 +47,9 @@ def create_snapshot(
 def get_retest_diff(
     project_id: str,
     baseline_id: str = Query(...),
+    current_id: str | None = Query(default=None),
     user: User = Depends(require_project_reader),
     session: Session = Depends(get_session),
 ):
     project = _project(session, project_id)
-    return snapshot_service.retest_diff(session, project, baseline_id)
+    return snapshot_service.retest_diff(session, project, baseline_id, current_id=current_id)

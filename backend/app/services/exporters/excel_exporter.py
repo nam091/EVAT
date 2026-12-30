@@ -7,7 +7,9 @@ from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
+from sqlalchemy.orm import Session
 
+from app.models import Project
 from app.engines.tcvn_mapper import TCVN_DISCLAIMER, TCVN_STATUS_LABELS
 from app.services.exporters.context import (
     CONTROL_LABELS,
@@ -105,6 +107,7 @@ def build_findings_xlsx(session: Session, project: Project) -> bytes:
         "STT", "Mã CVE / Rule", "Miền", "Tên tài sản", "CWE", "Tiêu đề", "Mức gốc", "CVSS",
         "STRIDE", "Trạng thái xác minh", "Bằng chứng xác minh", "Kiểm soát bù", "Mức tồn dư",
         "Phơi nhiễm hiệu lực", "Cảnh báo di chuyển ngang", "Nhóm TCVN 11930 — Ánh xạ tham chiếu kỹ thuật (sơ bộ)", "Khuyến nghị", "Bằng chứng cần thu thập",
+        "finding_ref_id",
     ]
     ws2.append(headers)
     style_header(ws2, 1, len(headers))
@@ -129,11 +132,13 @@ def build_findings_xlsx(session: Session, project: Project) -> bytes:
                 ", ".join(f["tcvn_group_names"]),
                 f["recommendation"],
                 f["required_evidence_hint"],
+                f["finding_ref_id"],
             ]
         )
-    widths = [6, 20, 18, 28, 16, 42, 12, 8, 14, 24, 40, 22, 12, 18, 16, 30, 44, 40]
+    widths = [6, 20, 18, 28, 16, 42, 12, 8, 14, 24, 40, 22, 12, 18, 16, 30, 44, 40, 24]
     for idx, width in enumerate(widths, start=1):
         ws2.column_dimensions[get_column_letter(idx)].width = width
+    ws2.column_dimensions[get_column_letter(len(headers))].hidden = True
     for row in ws2.iter_rows(min_row=2, max_row=ws2.max_row, max_col=len(headers)):
         for cell in row:
             cell.alignment = wrap

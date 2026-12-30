@@ -42,8 +42,8 @@ import {
   LoadingBlock,
   Modal,
   PageHeader,
+  SegmentedControl,
   Select,
-  Tabs,
   cn,
 } from "../components/ui";
 
@@ -516,7 +516,6 @@ export function AdminPage() {
     <div>
       <PageHeader
         title="Quản trị nền tảng"
-        subtitle="Quản lý người dùng theo RBAC 4 vai trò, cờ tính năng và theo dõi nhật ký kiểm toán toàn hệ thống."
         meta={
           <span className="text-[11px] text-muted">
             {appName} v{version || "2.1"} · Tenant: <strong className="text-ink">{user?.tenant_name || "Nội bộ"}</strong>
@@ -534,15 +533,18 @@ export function AdminPage() {
       {loading && users.length === 0 ? (
         <LoadingBlock label="Đang tải dữ liệu quản trị…" />
       ) : (
-        <div className="space-y-5">
-          <Tabs
+        <div className="space-y-4">
+          <SegmentedControl
+            variant="tabs"
             items={[
-              { id: "users", label: "Người dùng & RBAC", count: users.length },
-              { id: "audit", label: "Nhật ký kiểm toán", count: logs.length },
-              { id: "features", label: "Tính năng & Sức khỏe" },
+              { id: "users", label: `Người dùng & RBAC (${users.length})`, testId: "admin-tab-users" },
+              { id: "audit", label: `Nhật ký kiểm toán (${logs.length})`, testId: "admin-tab-audit" },
+              { id: "features", label: "Tính năng & Sức khỏe", testId: "admin-tab-features" },
             ]}
             active={tab}
             onChange={setTab}
+            ariaLabel="Khu vực quản trị"
+            testId="admin-tabs"
           />
 
           {tab === "users" ? (

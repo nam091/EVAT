@@ -303,9 +303,11 @@ export interface BoundaryStub {
   node_key: string;
   label: string;
   trust_boundary: string;
-  direction: "inbound" | "outbound" | string;
+  direction: "inbound" | "outbound" | "both" | string;
+  directions?: string[];
   edge_label: string;
   edge_kind: string;
+  edge_labels?: string[];
   count: number;
 }
 
@@ -551,7 +553,13 @@ export interface DiffPath {
 
 export interface RetestDiff {
   baseline: Snapshot;
-  current: { summary: { findings: number; paths: number; critical_high: number } };
+  current: {
+    label?: string;
+    kind?: "BASELINE" | "RETEST" | "LIVE";
+    created_at?: string | null;
+    live?: boolean;
+    summary: { findings: number; paths: number; critical_high: number };
+  };
   findings: { fixed: DiffFinding[]; still_open: DiffFinding[]; new: DiffFinding[] };
   paths: { blocked: DiffPath[]; still_open: DiffPath[]; new: DiffPath[] };
   summary: {
@@ -763,4 +771,37 @@ export interface HealthPayload {
   rls_forced_all: boolean;
   flags: { enable_cloud_iac: boolean; enable_ai_advisory: boolean };
   error: string | null;
+}
+
+
+export interface BundleImportResponse {
+  project: Project;
+  imported: {
+    nodes: number;
+    edges: number;
+    findings: number;
+    verifications: number;
+    stride_assessments: number;
+    snapshots: number;
+    evidences: number;
+  };
+  manifest: {
+    schema: string;
+    app_version: string;
+    exported_at: string;
+    files: number;
+  };
+  source_filename: string;
+}
+
+export interface ExcelImportResponse {
+  total_rows: number;
+  updated_count: number;
+  created_count: number;
+  changed_existing_count: number;
+  unchanged_count: number;
+  no_verification_unverified: number;
+  empty_rows: number;
+  finding_ref_ids: string[];
+  feedback: Feedback;
 }

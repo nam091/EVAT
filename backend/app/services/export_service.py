@@ -19,6 +19,7 @@ from app.services.exporters.context import (  # noqa: F401
 from app.services.exporters.drawio_exporter import build_drawio_xml
 from app.services.exporters.excel_exporter import build_findings_xlsx
 from app.services.exporters.json_exporter import build_json_document, dumps_json
+from app.services.exporters.retest_excel_exporter import build_retest_diff_xlsx
 
 
 def build_findings_json(session: Session, project: Project) -> dict:
@@ -37,6 +38,7 @@ __all__ = [
     "build_findings_json",
     "build_findings_xlsx",
     "build_json_document",
+    "build_retest_diff_xlsx",
     "dumps_json",
     "vn_time",
 ]

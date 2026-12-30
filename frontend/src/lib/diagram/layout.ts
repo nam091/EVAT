@@ -15,18 +15,18 @@ export const NODE_MAX_W = 276;
 export const NODE_FONT = 12.5;
 export const NODE_ROLE_FONT = 10.5;
 export const NODE_META_FONT = 10;
-export const COL_GAP = 32;
-export const ROW_GAP = 34;
-export const FRAME_PAD = 20;
+export const COL_GAP = 40;
+export const ROW_GAP = 40;
+export const FRAME_PAD = 24;
 export const FRAME_HEADER = 44;
-export const FRAME_GAP = 48;
-export const BAND_GAP = 44;
+export const FRAME_GAP = 56;
+export const BAND_GAP = 64;
 export const STEM = 16;
 export const OBSTACLE_MARGIN = 15.5;
 export const LABEL_HEIGHT = 20;
 export const LABEL_FONT = 10.5;
-export const LABEL_MAX_DISPLACEMENT = 360;
-const FRAMELESS_GAP = 28;
+export const LABEL_MAX_DISPLACEMENT = 84;
+const FRAMELESS_GAP = 32;
 
 const TARGET_CANVAS_W = 1400;
 const TARGET_CANVAS_H = 900;
@@ -876,6 +876,37 @@ export function edgeDisplayLabel(edge: GraphEdge): string {
   return label;
 }
 
+const MAX_EDGE_LABEL_CHARS = 58;
+
+function clipEdgeLabel(label: string): string {
+  return label.length > MAX_EDGE_LABEL_CHARS ? `${label.slice(0, MAX_EDGE_LABEL_CHARS - 1)}…` : label;
+}
+
+function mergeParallelEdgeLabels(edges: GraphEdge[]): Map<string, string> {
+  const groups = new Map<string, GraphEdge[]>();
+  for (const edge of edges) {
+    const key = `${edge.source}\u0000${edge.target}`;
+    const list = groups.get(key) ?? [];
+    list.push(edge);
+    groups.set(key, list);
+  }
+  const result = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      result.set(group[0].id, clipEdgeLabel(edgeDisplayLabel(group[0])));
+      continue;
+    }
+    const ordered = [...group].sort((a, b) => a.id.localeCompare(b.id));
+    const labels = ordered.map((edge) => edgeDisplayLabel(edge)).filter(Boolean);
+    const unique = Array.from(new Set(labels));
+    let merged = unique.join(" · ");
+    if (group.length > unique.length || unique.length === 1) merged = `${merged} ×${group.length}`;
+    result.set(ordered[0].id, clipEdgeLabel(merged));
+    for (let index = 1; index < ordered.length; index += 1) result.set(ordered[index].id, "");
+  }
+  return result;
+}
+
 export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLayout> {
   const { nodes, edges, boundaries, subdiagram = false, frameTitle, frameless = false, signal } = input;
   if (nodes.length === 0) {
@@ -993,10 +1024,11 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
     maxY: preLabelBounds.maxY + 24,
   };
 
+  const mergedLabelByEdge = mergeParallelEdgeLabels(validEdges);
   const labelEdges: EdgeLabelEdge[] = validEdges
-    .filter((edge) => pointsByEdge.has(edge.id))
+    .filter((edge) => pointsByEdge.has(edge.id) && mergedLabelByEdge.get(edge.id))
     .map((edge) => {
-      const displayLabel = edgeDisplayLabel(edge);
+      const displayLabel = mergedLabelByEdge.get(edge.id) || "";
       return {
         key: edge.id,
         label: displayLabel,
@@ -1008,8 +1040,8 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
   const placements = resolveEdgeLabelPositions(labelEdges, layoutNodes, {
     labelHeight: LABEL_HEIGHT,
     gap: 6,
-    tSteps: 15,
-    maxPerpendicularSteps: 16,
+    tSteps: 21,
+    maxPerpendicularSteps: 10,
     maxDisplacement: LABEL_MAX_DISPLACEMENT,
     bounds: labelBounds,
     frames: frames.map((frame) => ({
@@ -1026,15 +1058,16 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
     .filter((edge) => pointsByEdge.has(edge.id))
     .map((edge) => {
       const placement = placementByKey.get(edge.id);
+      const displayLabel = mergedLabelByEdge.get(edge.id) ?? "";
       return {
         id: edge.id,
         edge,
         points: pointsByEdge.get(edge.id)!,
-        displayLabel: edgeDisplayLabel(edge),
-        labelX: placement?.labelX ?? 0,
-        labelY: placement?.labelY ?? 0,
-        labelWidth: placement?.labelWidth ?? estimateLabelWidth(edgeDisplayLabel(edge)),
-        labelHeight: placement?.labelHeight ?? LABEL_HEIGHT,
+        displayLabel,
+        labelX: placement?.labelX ?? Number.NaN,
+        labelY: placement?.labelY ?? Number.NaN,
+        labelWidth: placement?.labelWidth ?? 0,
+        labelHeight: placement?.labelHeight ?? 0,
       };
     });
 

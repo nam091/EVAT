@@ -6,7 +6,6 @@ import {
   CloudUpload,
   Copy,
   Download,
-  FileCode2,
   FileJson2,
   FileText,
   FileUp,
@@ -196,7 +195,6 @@ function SourceCard({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<IngestSummary | null>(null);
-  const [archToolsOpen, setArchToolsOpen] = useState(false);
   const [archBusy, setArchBusy] = useState<"sample" | "prompt" | null>(null);
   const Icon = source.icon;
 
@@ -260,7 +258,7 @@ function SourceCard({
   };
 
   return (
-    <Card className="flex flex-col" data-testid={`ingest-card-${source.kind}`}>
+    <Card className="flex h-full flex-col" data-testid={`ingest-card-${source.kind}`}>
       <div className="flex items-start gap-3 px-4 pt-4">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <Icon className="h-4.5 w-4.5" aria-hidden />
@@ -270,7 +268,6 @@ function SourceCard({
             <h3 className="text-card-title font-semibold text-ink">{source.title}</h3>
             {source.optional ? <Badge tone="neutral">Bổ sung</Badge> : null}
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-muted">{source.description}</p>
         </div>
       </div>
 
@@ -330,41 +327,29 @@ function SourceCard({
         </div>
 
         {source.kind === "architecture" ? (
-          <div className="rounded-lg border border-subtle bg-canvas/40 p-2.5">
+          <div className="grid grid-cols-2 gap-1.5" data-testid="arch-tools">
             <Button
               variant="secondary"
               size="sm"
-              icon={<FileCode2 className="h-3.5 w-3.5" />}
-              onClick={() => setArchToolsOpen((value) => !value)}
-              aria-expanded={archToolsOpen}
-              data-testid="arch-tools-button"
+              icon={<Download className="h-3.5 w-3.5" />}
+              loading={archBusy === "sample"}
+              onClick={() => void downloadArchSample()}
+              data-testid="arch-sample-download"
+              title="Tải mẫu YAML evat.arch.v1"
             >
-              Tải mẫu &amp; Prompt trích xuất từ ảnh
+              Tải mẫu YAML
             </Button>
-            {archToolsOpen ? (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<Download className="h-3.5 w-3.5" />}
-                  loading={archBusy === "sample"}
-                  onClick={() => void downloadArchSample()}
-                  data-testid="arch-sample-download"
-                >
-                  Tải mẫu YAML evat.arch.v1
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<Copy className="h-3.5 w-3.5" />}
-                  loading={archBusy === "prompt"}
-                  onClick={() => void copyArchPrompt()}
-                  data-testid="arch-prompt-copy"
-                >
-                  Sao chép Prompt trích xuất từ ảnh
-                </Button>
-              </div>
-            ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Copy className="h-3.5 w-3.5" />}
+              loading={archBusy === "prompt"}
+              onClick={() => void copyArchPrompt()}
+              data-testid="arch-prompt-copy"
+              title="Sao chép Prompt trích xuất từ ảnh"
+            >
+              Sao chép Prompt AI
+            </Button>
           </div>
         ) : null}
 
@@ -486,7 +471,7 @@ export function IngestPage({ project }: { project: Project }) {
     <div>
       <PageHeader
         title={project.name}
-        subtitle={project.description || "Nạp các nguồn dữ liệu để dựng đồ thị hợp nhất, sau đó chuyển sang sơ đồ DFD và xác minh tồn dư."}
+        subtitle={project.description || undefined}
         meta={
           <>
             <StatusBadge status={project.status} />
@@ -546,7 +531,7 @@ export function IngestPage({ project }: { project: Project }) {
       </div>
 
       {lastSummary ? (
-        <Card className="mt-5" data-testid="ingest-last-summary">
+        <Card className="mt-4" data-testid="ingest-last-summary">
           <CardHeader
             title="Kết quả nạp gần nhất"
             subtitle={`${SOURCE_LABELS[lastSummary.source_kind] ?? lastSummary.source_kind} · ${lastSummary.filename}`}
@@ -571,7 +556,7 @@ export function IngestPage({ project }: { project: Project }) {
         </Card>
       ) : null}
 
-      <Card className="mt-5">
+      <Card className="mt-4">
         <CardHeader
           title="Lịch sử nạp dữ liệu"
           subtitle={`${batches.length} lượt nạp · hiển thị mới nhất trước`}

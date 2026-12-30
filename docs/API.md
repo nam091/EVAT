@@ -1,4 +1,4 @@
-# EVAT v2.2.0 — Tài liệu API
+# EVAT v2.3.0 — Tài liệu API
 
 - **Base URL**: `http://<host>:<port>/api/v1` (mặc định local `http://127.0.0.1:8090/api/v1`; Docker qua Nginx `http://localhost:8080/api/v1`).
 - **OpenAPI/Swagger** (khi backend chạy): `/api/docs`, `/api/openapi.json`.
@@ -16,13 +16,13 @@
 ```
 
 - **Phân quyền**: `VA_LEAD` và `VA_ENGINEER` đọc/ghi dữ liệu dự án; `DEV_INFRA` chỉ đọc (`403 READ_ONLY_ROLE` khi ghi); `PLATFORM_ADMIN` chỉ dùng `/admin/*` và bị `403 PLATFORM_ADMIN_NO_PROJECT_ACCESS` ở mọi API dự án.
-- **Phạm vi v2.2.0**: không có endpoint Attack Tree, không có endpoint/bảng lưu What-If, không có endpoint xuất Word `.docx`; bổ sung `GET /architecture/sample`, `GET /architecture/extraction-prompt`, `POST /simulate/remediation-plan` và ingest kiến trúc `evat.arch.v1`.
+- **Phạm vi v2.3.0**: giữ toàn bộ bất biến v2.2.0 (không endpoint Attack Tree, không endpoint/bảng lưu What-If, không endpoint xuất Word `.docx`); bổ sung `GET /projects/{project_id}/bundle`, `POST /projects/import-bundle` (portable bundle `.evat.zip`), `GET /projects/{project_id}/export/retest-diff.xlsx` (+ alias `/retest-diff.xlsx`), `GET /projects/{project_id}/retest-diff?baseline_id=&current_id=`, `POST /projects/{project_id}/verifications/import-excel` (round-trip Excel xác minh), Level 0 có `boundaries` khung Trust Boundary và CỔNG BIÊN dedupe theo node/cụm đích.
 
 ## 1. Health & Auth
 
 | Method | Path | Quyền | Mô tả |
 | --- | --- | --- | --- |
-| `GET` | `/health` | Công khai | Trạng thái DB, RLS **10 bảng dự án**, phiên bản `2.2.0`, feature flags |
+| `GET` | `/health` | Công khai | Trạng thái DB, RLS **10 bảng dự án**, phiên bản `2.3.0`, feature flags |
 | `POST` | `/auth/login` | Công khai | Đăng nhập, trả JWT + thông tin người dùng |
 | `GET` | `/auth/me` | Đã đăng nhập | Thông tin người dùng + flags + phiên bản |
 | `GET` | `/auth/demo-accounts` | Công khai | Danh sách tài khoản demo (khi `EVAT_SEED_DEMO_USERS=true`) |
@@ -54,13 +54,13 @@ Content-Type: application/json
 }
 ```
 
-**Health mẫu (v2.2.0)**
+**Health mẫu (v2.3.0)**
 
 ```json
 {
   "status": "ok",
   "db": true,
-  "version": "2.2.0",
+  "version": "2.3.0",
   "app_name": "EVAT — Evidence-based Vulnerability Assessment & Threat modeling",
   "rls_enabled_tables": 10,
   "rls_expected_tables": 10,
@@ -80,6 +80,8 @@ Content-Type: application/json
 | `PATCH` | `/projects/{project_id}` | Ghi dự án | Sửa tên/mô tả/crown jewel roles (chặn nếu `FINALIZED`) |
 | `POST` | `/projects/{project_id}/status` | Ghi dự án | Đổi trạng thái `DRAFT/ACTIVE/TEST/FINALIZED` |
 | `DELETE` | `/projects/{project_id}` | Ghi dự án | Xóa sạch dự án `DRAFT/TEST` (0 bản ghi + 0 tệp bằng chứng); `FINALIZED` → `409 PROJECT_FINALIZED` |
+| `GET` | `/projects/{project_id}/bundle` | Đọc dự án | Xuất portable bundle `.evat.zip` (manifest + project + bằng chứng); header `Content-Disposition` và `X-EVAT-Bundle-Filename` |
+| `POST` | `/projects/import-bundle` | Ghi dự án | Nhập bundle `.evat.zip` (`multipart/form-data`, trường `file`); luôn tạo dự án mới `DRAFT` cùng tenant — trả `201` |
 | `GET` | `/projects/{project_id}/audit-logs` | Đọc audit dự án | Audit log của dự án (chỉ `VA_LEAD`/`VA_ENGINEER`; `DEV_INFRA` nhận `403 AUDIT_FORBIDDEN`; admin dùng `/admin/audit-logs`) |
 | `GET` | `/projects/{project_id}/ingest/batches` | Đọc dự án | Lịch sử các batch nạp |
 | `POST` | `/projects/{project_id}/ingest/nessus` | Ghi dự án | Upload `.nessus` (`multipart/form-data`, trường `file`) |
@@ -139,6 +141,20 @@ Authorization: Bearer <token>
 
 **Mã lỗi thường gặp**: `PROJECT_CODE_EXISTS` (409), `PROJECT_FINALIZED` (409), `FILE_TOO_LARGE` (422), `ZIP_BOMB` (422), `ZIP_PATH_TRAVERSAL` (422), `VALIDATION_ERROR` (422), `NOT_FOUND` (404), `PLATFORM_ADMIN_NO_PROJECT_ACCESS` (403), `READ_ONLY_ROLE` (403).
 
+**Portable bundle `.evat.zip` (v2.3.0)**
+
+```text
+manifest.json                 schema evat.bundle.v1, app_version, exported_at, counts, files[{path,size_bytes,sha256}]
+project.json                  schema evat.bundle.project.v1: project metadata + nodes + edges + findings
+                              + verifications + manual_overrides + stride_assessments + snapshots + evidences + counts
+evidences/<evidence_id><ext>  nội dung bằng chứng gốc (tối đa 10 MB/tệp)
+```
+
+- Xuất: `VA_LEAD`/`VA_ENGINEER`/`DEV_INFRA` được đọc; `PLATFORM_ADMIN` → `403`.
+- Nhập: chỉ `VA_LEAD`/`VA_ENGINEER`; kiểm tra ZIP hợp lệ, giới hạn entry/tổng dung lượng/tỷ lệ nén (zip-bomb), chặn đường dẫn tuyệt đối/`..`/symlink/trùng tên/tệp ngoài danh mục, kiểm tra SHA-256 và kích thước từng tệp theo manifest + SHA bằng chứng trong `project.json`, validate node/edge/finding/verification/STRIDE/snapshot/evidence. Lỗi trả `422 BUNDLE_INVALID` / `BUNDLE_INTEGRITY_ERROR` / `BUNDLE_ZIP_BOMB` (hoặc `413 BUNDLE_TOO_LARGE`) và không tạo dự án.
+- Luôn tạo dự án **mới** trạng thái `DRAFT` cùng tenant hiện tại, mã dự án tự động thêm hậu tố (`-IMP`, `-IMP2`, …) nếu trùng; không ghi đè dự án hiện có. Khôi phục `manual_overrides`, verifications, STRIDE (map UUID mới), snapshots, bằng chứng (tên lưu mới + SHA-256); ghi 1 audit `project.bundle_imported`.
+- Response `201`: `project` (đã serialize kèm counts), `imported{nodes,edges,findings,verifications,stride_assessments,snapshots,evidences}`, `manifest{schema,app_version,exported_at,files}`, `source_filename`.
+
 ## 3. Bằng chứng đính kèm (Evidence)
 
 | Method | Path | Quyền | Mô tả |
@@ -160,8 +176,8 @@ Authorization: Bearer <token>
 
 | Method | Path | Quyền | Mô tả |
 | --- | --- | --- | --- |
-| `GET` | `/projects/{project_id}/graph` | Đọc dự án | Payload sơ đồ: `nodes` (khối/outlier Level 1), `edges`, `boundaries`, `layers`, `level0` (DFD Level 0 frameless + khối phức hợp), `topology_status`, `attack_paths`, `lint`, `stats`. Query: `layers=NETWORK,APP_K8S,AD`, `view=standard\|report` |
-| `GET` | `/projects/{project_id}/graph/clusters/{cluster_id}` | Đọc dự án | Subdiagram chi tiết các thành phần trong khối gom, kèm `boundary_stubs` cho luồng cắt biên |
+| `GET` | `/projects/{project_id}/graph` | Đọc dự án | Payload sơ đồ: `nodes` (khối/outlier Level 1), `edges`, `boundaries`, `layers`, `level0` (DFD Level 0 có `frameless: false`, `boundaries[]` khung Trust Boundary gồm `name/trust_boundary/cluster_ids/layers/cluster_count/member_count` và khối phức hợp `is_complex`), `topology_status`, `attack_paths`, `lint`, `stats`. Query: `layers=NETWORK,APP_K8S,AD`, `view=standard\|report` |
+| `GET` | `/projects/{project_id}/graph/clusters/{cluster_id}` | Đọc dự án | Subdiagram chi tiết các thành phần trong khối gom, kèm `boundary_stubs` đã dedupe theo node/cụm đích (`direction: in\|out\|both`, `directions`, `edge_labels`, `count`) |
 | `GET` | `/projects/{project_id}/graph/node?key=<node_key>` | Đọc dự án | Chi tiết node (finding, luồng, ngữ cảnh) |
 | `POST` | `/projects/{project_id}/flows/provenance` | Ghi dự án | Xác nhận/bỏ/mở lại luồng suy luận |
 | `PATCH` | `/projects/{project_id}/graph/nodes/{node_key}` | Ghi dự án | Manual Override Crown Jewel và/hoặc Trust Boundary/Zone |
@@ -213,6 +229,7 @@ POST /api/v1/projects/{project_id}/graph/merge-nodes
 | `PATCH` | `/projects/{project_id}/verifications/{verification_id}` | Ghi dự án | Sửa xác minh; tính lại `lateral_movement_warning` từ structured flags (Fix 4) |
 | `DELETE` | `/projects/{project_id}/verifications/{verification_id}` | Ghi dự án | Xóa xác minh, finding về `UNVERIFIED` |
 | `POST` | `/projects/{project_id}/verifications/preview` | Đọc dự án | Xem trước `residual_severity`/`effective_exposure` không ghi DB |
+| `POST` | `/projects/{project_id}/verifications/import-excel` | Ghi dự án | Nhập lại Excel xác minh từ sheet `Bảng 3 lớp` (cột ẩn `finding_ref_id`); cập nhật theo giao dịch tất cả-hoặc-không |
 
 **Tạo xác minh**
 
@@ -275,6 +292,20 @@ POST /api/v1/projects/{project_id}/verifications/bulk
 POST /api/v1/projects/{project_id}/verifications/preview
 {"original_severity": "MEDIUM", "status": "MITIGATED_BY_CONTROL", "compensating_control_type": "SEGMENTATION", "lateral_movement_warning": false}
 ```
+
+**Round-trip Excel xác minh (v2.3.0)**
+
+```http
+POST /api/v1/projects/{project_id}/verifications/import-excel
+Content-Type: multipart/form-data
+
+file=@evat-EVAT-DEMO-findings.xlsx
+```
+
+- Đọc sheet `Bảng 3 lớp`; yêu cầu các cột `finding_ref_id` (cột ẩn 19/S do exporter tạo), `Trạng thái xác minh`, `Bằng chứng xác minh`, `Kiểm soát bù`.
+- Chấp nhận nhãn tiếng Việt hoặc mã trạng thái chuẩn; bỏ qua dòng `Chưa xác minh` không có ghi chú và chưa có verification; bỏ qua dòng không thay đổi. Kiểm tra toàn bộ trước khi ghi; nếu có lỗi trả `422 EXCEL_IMPORT_INVALID` với message `Excel có N dòng lỗi, chưa cập nhật dữ liệu nào: …` và `details{error_count, errors[]}`, không sửa bản ghi nào.
+- Tệp > 15 MB → `413 EXCEL_TOO_LARGE`; thiếu cột bắt buộc → `422 EXCEL_IMPORT_INVALID`; dự án `FINALIZED` → `409 PROJECT_FINALIZED`; `DEV_INFRA`/`PLATFORM_ADMIN` → `403`.
+- Cập nhật trong 1 transaction, tính lại `residual_severity`/`effective_exposure`, chạy mô phỏng feedback 1 lần, ghi 1 audit `verification.excel_imported`. Response: `updated_count`, `created_count`, `changed_existing_count`, `unchanged_count`, `no_verification_unverified`, `empty_rows`, `finding_ref_ids`, `verifications`, `findings`, `feedback`.
 
 ## 6. STRIDE & AI Advisory
 
@@ -377,11 +408,13 @@ POST /api/v1/projects/{project_id}/simulate/remediation-plan
 | `GET` | `/projects/{project_id}/tcvn` | Đọc dự án | Ánh xạ tham chiếu TCVN 11930:2017: 4 nhóm, 5 cấp độ, disclaimer bắt buộc |
 | `GET` | `/projects/{project_id}/snapshots` | Đọc dự án | Danh sách snapshot |
 | `POST` | `/projects/{project_id}/snapshots` | Ghi dự án | Tạo snapshot (`label`, `kind=BASELINE\|RETEST`) |
-| `GET` | `/projects/{project_id}/retest-diff?baseline_id=<id>` | Đọc dự án | Diff baseline với trạng thái hiện tại |
+| `GET` | `/projects/{project_id}/retest-diff?baseline_id=<id>&current_id=<id?>` | Đọc dự án | Diff baseline với trạng thái hiện tại hoặc với snapshot khác (`current_id`); `current` kèm metadata snapshot hoặc `{label:"Trạng thái hiện tại",kind:"LIVE",live:true}` |
 | `GET` | `/projects/{project_id}/export/findings.json` | Đọc dự án | Tải JSON chuẩn hóa 3 lớp (có `tcvn_disclaimer`) |
 | `GET` | `/projects/{project_id}/export/findings.xlsx` | Đọc dự án | Tải Excel `.xlsx` đúng 5 sheet |
 | `GET` | `/projects/{project_id}/export/excel` | Đọc dự án | Alias Excel cùng nội dung, tên file `evat-<code>-report.xlsx` |
 | `GET` | `/projects/{project_id}/export/diagram.drawio` | Đọc dự án | Tải Draw.io XML |
+| `GET` | `/projects/{project_id}/export/retest-diff.xlsx?baseline_id=<id>&current_id=<id?>` | Đọc dự án | Tải Retest Diff Excel 5 sheet (snapshot-to-snapshot hoặc snapshot-to-live); `baseline_id` bắt buộc |
+| `GET` | `/projects/{project_id}/retest-diff.xlsx?baseline_id=<id>&current_id=<id?>` | Đọc dự án | Alias Retest Diff Excel cùng nội dung, tên file `evat-<code>-retest-diff.xlsx` |
 
 **TCVN 11930:2017 (tham chiếu sơ bộ)**
 
@@ -409,12 +442,12 @@ POST /api/v1/projects/{project_id}/snapshots
 {"label": "Baseline trước đánh giá", "kind": "BASELINE"}
 ```
 
-**Retest diff (rút gọn, số liệu demo v2.2.0)**
+**Retest diff (rút gọn, số liệu demo v2.3.0)**
 
 ```json
 {
   "baseline": {"id": "<uuid>", "label": "Baseline trước đánh giá", "kind": "BASELINE", "summary": {"findings": 45, "paths": 4, "critical_high": 18}},
-  "current": {"summary": {"findings": 45, "paths": 4, "critical_high": 16}},
+  "current": {"label": "Retest sau xác minh", "kind": "RETEST", "summary": {"findings": 45, "paths": 4, "critical_high": 16}},
   "findings": {"fixed": [], "still_open": ["…"], "new": []},
   "paths": {"blocked": [], "still_open": ["…"], "new": []},
   "summary": {"fixed": 0, "still_open": 45, "new": 0, "paths_blocked": 0, "paths_still_open": 4, "paths_new": 0}
@@ -422,8 +455,10 @@ POST /api/v1/projects/{project_id}/snapshots
 ```
 
 - `still_open[i].severity_changed` cho biết residual thay đổi so với baseline.
+- `current_id` không tồn tại/không thuộc dự án → `404 SNAPSHOT_NOT_FOUND`; khi truyền `current_id`, `current` là metadata snapshot (`id`, `label`, `kind`, `created_at`, `summary`); không truyền thì `current` là trạng thái live.
+- Retest Diff Excel gồm đúng 5 sheet: `Tổng quan Retest`, `Đã khắc phục`, `Còn tồn tại`, `Phát sinh mới`, `Đường tấn công đã chặn`; có style mức độ/CF, không chứa UUID thô.
 - Xuất file trả `Content-Disposition: attachment; filename="evat-<code>-…"`.
-- Excel gồm đúng 5 sheet: `Tổng quan`, `Bảng 3 lớp`, `Đường tấn công & Choke Point`, `STRIDE`, `TCVN 11930 (Sơ bộ)`; conditional formatting chỉ áp trên `G2:G{max_row}` (Mức gốc) và `M2:M{max_row}` (Mức tồn dư), không tô cột H (CVSS); CRITICAL `#8B0000`; 2 DataValidation trạng thái/kiểm soát; `HOST_AUDIT` → `Kiểm tra cấu hình host`; cấp TCVN `Cấp 1..Cấp 5`; có disclaimer TCVN; không chứa UUID thô hoặc chuỗi `% tuân thủ TCVN 11930`.
+- Excel 5 sheet gồm: `Tổng quan`, `Bảng 3 lớp`, `Đường tấn công & Choke Point`, `STRIDE`, `TCVN 11930 (Sơ bộ)`; sheet `Bảng 3 lớp` có thêm cột 19 `finding_ref_id` ẩn (width 24) để nhập lại; conditional formatting chỉ áp trên `G2:G{max_row}` (Mức gốc) và `M2:M{max_row}` (Mức tồn dư), không tô cột H (CVSS); CRITICAL `#8B0000`; 2 DataValidation trạng thái/kiểm soát trên `J`/`L`; `HOST_AUDIT` → `Kiểm tra cấu hình host`; cấp TCVN `Cấp 1..Cấp 5`; có disclaimer TCVN; không chứa UUID thô hoặc chuỗi `% tuân thủ TCVN 11930`.
 
 ## 9. Quản trị & Kho tri thức (chỉ `PLATFORM_ADMIN`)
 
@@ -463,15 +498,15 @@ Mọi API `/admin/*` với vai trò khác trả `403 ADMIN_REQUIRED`. `PLATFORM_
 | 403 | `FORBIDDEN`, `PLATFORM_ADMIN_NO_PROJECT_ACCESS`, `READ_ONLY_ROLE`, `ADMIN_REQUIRED`, `AUDIT_FORBIDDEN`, `AI_ADVISORY_DISABLED` | Sai vai trò / cờ tắt |
 | 404 | `NOT_FOUND`, `PROJECT_NOT_FOUND`, `FINDING_NOT_FOUND`, `VERIFICATION_NOT_FOUND`, `SNAPSHOT_NOT_FOUND`, `CLUSTER_NOT_FOUND`, `NODE_NOT_FOUND`, `EDGE_NOT_FOUND`, `STRIDE_TARGET_NOT_FOUND`, `EVIDENCE_NOT_FOUND`, `EVIDENCE_FILE_MISSING` | Không tìm thấy tài nguyên |
 | 409 | `PROJECT_FINALIZED`, `PROJECT_CODE_EXISTS` | Xung đột trạng thái/mã dự án |
-| 413 | `EVIDENCE_TOO_LARGE` | Tệp bằng chứng vượt quá 10 MB |
-| 422 | `VALIDATION_ERROR`, `VERIFICATION_INVALID`, `INVALID_SNAPSHOT_LABEL`, `INVALID_STRIDE_CATEGORY`, `INVALID_ACTION`, `AI_NOT_CONFIGURED`, `FILE_TOO_LARGE`, `ZIP_BOMB`, `ZIP_PATH_TRAVERSAL`, các mã lỗi parser; `INVALID_FILENAME`, `UNSUPPORTED_EVIDENCE_TYPE`, `EMPTY_FILE`, `MIME_MISMATCH`, `INVALID_MAGIC_BYTES`, `EVIDENCE_TARGET_REQUIRED`, `INVALID_STRIDE_ASSESSMENT`; `INVALID_OVERRIDE_FIELDS`, `INVALID_TRUST_BOUNDARY`, `INVALID_ZONE`, `NO_OVERRIDE_FIELDS`, `INVALID_MERGE`; `BULK_FILTER_REQUIRED`, `BULK_NO_FINDINGS`, `FINDINGS_NOT_FOUND`, `INVALID_BULK_FILTER`; `WHAT_IF_NO_ACTIONS`, `INVALID_WHAT_IF_ACTION`, `WHAT_IF_TARGET_NOT_FOUND`; `INVALID_KNOWLEDGE_FILE`, `INVALID_KNOWLEDGE_JSON`, `INVALID_KNOWLEDGE_SCHEMA` | Dữ liệu đầu vào không hợp lệ (không trả 500) |
+| 413 | `EVIDENCE_TOO_LARGE`, `BUNDLE_TOO_LARGE`, `EXCEL_TOO_LARGE` | Tệp bằng chứng vượt quá 10 MB / bundle vượt giới hạn upload / Excel xác minh vượt quá 15 MB |
+| 422 | `VALIDATION_ERROR`, `VERIFICATION_INVALID`, `INVALID_SNAPSHOT_LABEL`, `INVALID_STRIDE_CATEGORY`, `INVALID_ACTION`, `AI_NOT_CONFIGURED`, `FILE_TOO_LARGE`, `ZIP_BOMB`, `ZIP_PATH_TRAVERSAL`, các mã lỗi parser; `INVALID_FILENAME`, `UNSUPPORTED_EVIDENCE_TYPE`, `EMPTY_FILE`, `MIME_MISMATCH`, `INVALID_MAGIC_BYTES`, `EVIDENCE_TARGET_REQUIRED`, `INVALID_STRIDE_ASSESSMENT`; `INVALID_OVERRIDE_FIELDS`, `INVALID_TRUST_BOUNDARY`, `INVALID_ZONE`, `NO_OVERRIDE_FIELDS`, `INVALID_MERGE`; `BULK_FILTER_REQUIRED`, `BULK_NO_FINDINGS`, `FINDINGS_NOT_FOUND`, `INVALID_BULK_FILTER`; `WHAT_IF_NO_ACTIONS`, `INVALID_WHAT_IF_ACTION`, `WHAT_IF_TARGET_NOT_FOUND`; `INVALID_KNOWLEDGE_FILE`, `INVALID_KNOWLEDGE_JSON`, `INVALID_KNOWLEDGE_SCHEMA`; `BUNDLE_INVALID`, `BUNDLE_INTEGRITY_ERROR`, `BUNDLE_ZIP_BOMB`, `EXCEL_IMPORT_INVALID` | Dữ liệu đầu vào không hợp lệ (không trả 500) |
 | 500 | `EVIDENCE_STORAGE_ERROR` | Lỗi ghi tệp bằng chứng trên máy chủ |
 | 502 | `AI_GATEWAY_ERROR` | Endpoint AI nội bộ lỗi khi đã bật Advisory |
 
 ## 11. Ghi chú tích hợp
 
 - Tất cả thời gian API trả ISO-8601 UTC; giao diện hiển thị `dd/mm/yyyy hh:mm:ss UTC+7`.
-- Upload dùng `multipart/form-data`; kích thước tối đa mặc định 50 MB cho dữ liệu nạp (`EVAT_MAX_UPLOAD_BYTES`) và 10 MB cho bằng chứng (`EVAT_MAX_EVIDENCE_BYTES`, hard cap).
+- Upload dùng `multipart/form-data`; kích thước tối đa mặc định 50 MB cho dữ liệu nạp/bundle (`EVAT_MAX_UPLOAD_BYTES`), 10 MB cho bằng chứng (`EVAT_MAX_EVIDENCE_BYTES`, hard cap) và 15 MB cho Excel xác minh (`verifications/import-excel`).
 - API dự án trả `Cache-Control: no-store`; token JWT hợp lệ theo `EVAT_ACCESS_TOKEN_TTL_MINUTES`.
 - Không có endpoint nào gọi tài nguyên ngoài; AI Advisory chỉ gọi `EVAT_AI_ENDPOINT` do quản trị cấu hình.
 - Không có endpoint lưu What-If hay Attack Tree; không có endpoint xuất Word `.docx`.

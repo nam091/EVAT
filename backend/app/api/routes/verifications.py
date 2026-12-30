@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_session, parse_uuid, require_project_reader, require_project_writer
+from app.core.errors import ApiError
 from app.models import Project, User
-from app.services import bulk_verification_service, project_service, verification_service
+from app.services import bulk_verification_service, excel_import_service, project_service, verification_service
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["verifications"])
 
@@ -98,6 +99,23 @@ def bulk_upsert_verifications_route(
 ):
     project = _project(session, project_id)
     return bulk_verification_service.bulk_upsert_verifications(session, project, user, payload.model_dump())
+
+
+@router.post("/verifications/import-excel")
+async def import_verifications_excel_route(
+    project_id: str,
+    file: UploadFile = File(...),
+    user: User = Depends(require_project_writer),
+    session: Session = Depends(get_session),
+):
+    project = _project(session, project_id)
+    limit = excel_import_service.MAX_IMPORT_BYTES
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise ApiError(413, "EXCEL_TOO_LARGE", "Tệp Excel vượt quá giới hạn 15 MB.")
+    return excel_import_service.import_verifications_excel(
+        session, project, user, filename=file.filename or "verifications.xlsx", data=data
+    )
 
 
 @router.post("/verifications")

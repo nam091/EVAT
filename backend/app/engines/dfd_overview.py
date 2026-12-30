@@ -215,11 +215,29 @@ def build_level0_overview(
         for block in nodes
         if block.get("is_complex")
     ]
+    boundaries_by_name: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for block in nodes:
+        boundaries_by_name[str(block.get("trust_boundary") or "Khác")].append(block)
+    boundaries = []
+    for name, members in sorted(
+        boundaries_by_name.items(),
+        key=lambda item: (item[0].strip().lower() != "external", item[0].lower()),
+    ):
+        boundaries.append(
+            {
+                "name": name,
+                "trust_boundary": name,
+                "cluster_ids": [str(block["id"]) for block in members],
+                "layers": sorted({str(layer) for block in members for layer in (block.get("layers") or [block.get("layer")]) if layer}),
+                "cluster_count": len(members),
+                "member_count": sum(int(block.get("member_count") or 1) for block in members),
+            }
+        )
     return {
         "nodes": nodes,
         "edges": level0_edges,
-        "boundaries": [],
-        "frameless": True,
+        "boundaries": boundaries,
+        "frameless": False,
         "complex_blocks": complex_blocks,
         "stats": {
             "blocks": len(nodes),

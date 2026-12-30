@@ -180,13 +180,6 @@ interface LabelCandidate {
   cost: number;
 }
 
-interface PlacedLabel {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 function rectsOverlap(
   ax: number,
   ay: number,
@@ -310,11 +303,12 @@ function generateCandidates(
       : segment.vertical
         ? { x: 1, y: 0 }
         : { x: -segment.dy / segment.length, y: segment.dx / segment.length };
-    const baseOffset = segment.horizontal ? height : segment.vertical ? Math.min(width, 140) : Math.max(width, height);
     const offsets: number[] = [0];
+    const offsetLimit = Math.min(maxDisplacement, 80);
+    const offsetStep = Math.max(4, Math.min(8, gap - 2));
     for (let step = 1; step <= maxPerpendicularSteps; step += 1) {
-      const magnitude = baseOffset * (step - 0.5) + gap * step;
-      if (magnitude > maxDisplacement) break;
+      const magnitude = offsetStep * step;
+      if (magnitude > offsetLimit) break;
       offsets.push(magnitude, -magnitude);
     }
 
@@ -335,7 +329,8 @@ function generateCandidates(
               : 0;
         const cost =
           segmentIndex * 1000 +
-          Math.abs(offset) * 2 +
+          Math.abs(offset) * 5 +
+          (offset !== 0 ? 24 : 0) +
           Math.abs(t - 0.5) * segment.length * 0.5 +
           orientationPenalty +
           offSegment;
@@ -366,8 +361,10 @@ export function resolveEdgeLabelPositions(
   const bounds = options.bounds;
   const frames = options.frames ?? [];
   const nodeRects = nodes.map((node) => ({ x: node.x, y: node.y, width: node.width, height: node.height }));
-  const placed: PlacedLabel[] = [];
   const placements: EdgeLabelPlacement[] = new Array(edges.length);
+
+  type Evaluated = LabelCandidate & { baseCost: number; nodeOverlaps: number; labelOverlaps: number; frameOverlaps: number };
+  type PlacedRecord = { index: number; x: number; y: number; width: number; height: number; baseCost: number };
 
   const order = edges
     .map((edge, index) => ({ edge, index, length: polylineLength(edge.points), priority: edgePriority(edge) }))
@@ -376,99 +373,142 @@ export function resolveEdgeLabelPositions(
       if (Math.abs(a.length - b.length) > 0.01) return a.length - b.length;
       return a.index - b.index;
     });
+  const internalFramesByEdge = new Map<number, Set<EdgeLabelFrame>>();
+  edges.forEach((edge, index) => {
+    const internal = new Set<EdgeLabelFrame>();
+    for (const frame of frames) {
+      if (edge.points.length === 0) continue;
+      const inside = edge.points.every(
+        ([x, y]) =>
+          x >= frame.x - 1.5 &&
+          x <= frame.x + frame.width + 1.5 &&
+          y >= frame.y - 1.5 &&
+          y <= frame.y + frame.height + 1.5,
+      );
+      if (inside) internal.add(frame);
+    }
+    internalFramesByEdge.set(index, internal);
+  });
 
-  for (const item of order) {
-    const edge = item.edge;
-    const width = edge.labelWidth ?? measure(edge.label);
-    const height = edge.labelHeight ?? labelHeight;
-    const evaluate = (candidates: LabelCandidate[]) => {
-      let best: (LabelCandidate & { nodeOverlaps: number; labelOverlaps: number; frameOverlaps: number }) | null = null;
-      for (const candidate of candidates) {
-        const left = candidate.x - width / 2;
-        const top = candidate.y - height / 2;
-        let nodeOverlaps = 0;
-        for (const node of nodeRects) {
-          if (rectsOverlap(left, top, width, height, node.x, node.y, node.width, node.height, gap)) {
-            nodeOverlaps += 1;
-          }
-        }
-        let labelOverlaps = 0;
-        for (const label of placed) {
-          if (
-            rectsOverlap(
-              left,
-              top,
-              width,
-              height,
-              label.x - label.width / 2,
-              label.y - label.height / 2,
-              label.width,
-              label.height,
-              gap,
-            )
-          ) {
-            labelOverlaps += 1;
-          }
-        }
-        let frameOverlaps = 0;
-        for (const frame of frames) {
-          const headerHeight = frame.headerHeight ?? 44;
-          const headerRect = {
-            x: frame.x + 4,
-            y: frame.y + 4,
-            width: frame.width - 8,
-            height: headerHeight - 8,
-          };
-          if (rectsOverlap(left, top, width, height, headerRect.x, headerRect.y, headerRect.width, headerRect.height, 2)) {
-            frameOverlaps += 1;
-            continue;
-          }
-          const insideBody =
-            left >= frame.x + gap &&
-            left + width <= frame.x + frame.width - gap &&
-            top >= frame.y + headerHeight + gap &&
-            top + height <= frame.y + frame.height - gap;
-          const outsideFrame =
-            left + width <= frame.x - gap ||
-            left >= frame.x + frame.width + gap ||
-            top + height <= frame.y - gap ||
-            top >= frame.y + frame.height + gap;
-          if (!insideBody && !outsideFrame) frameOverlaps += 1;
-        }
-        const totalCost =
-          candidate.cost + nodeOverlaps * 1_000_000 + labelOverlaps * 100_000 + frameOverlaps * 2_000_000;
-        if (
-          !best ||
-          frameOverlaps < best.frameOverlaps ||
-          (frameOverlaps === best.frameOverlaps &&
-            (nodeOverlaps < best.nodeOverlaps ||
-              (nodeOverlaps === best.nodeOverlaps &&
-                (labelOverlaps < best.labelOverlaps ||
-                  (labelOverlaps === best.labelOverlaps && totalCost < best.cost)))))
-        ) {
-          best = { ...candidate, cost: totalCost, nodeOverlaps, labelOverlaps, frameOverlaps };
+  const evaluateCandidates = (
+    itemIndex: number,
+    width: number,
+    height: number,
+    candidates: LabelCandidate[],
+    others: PlacedRecord[],
+  ): Evaluated | null => {
+    const internalFrames = internalFramesByEdge.get(itemIndex) ?? new Set<EdgeLabelFrame>();
+    let best: Evaluated | null = null;
+    for (const candidate of candidates) {
+      const left = candidate.x - width / 2;
+      const top = candidate.y - height / 2;
+      let nodeOverlaps = 0;
+      for (const node of nodeRects) {
+        if (rectsOverlap(left, top, width, height, node.x, node.y, node.width, node.height, gap)) {
+          nodeOverlaps += 1;
         }
       }
-      return best;
-    };
+      let labelOverlaps = 0;
+      for (const label of others) {
+        if (
+          rectsOverlap(
+            left,
+            top,
+            width,
+            height,
+            label.x - label.width / 2,
+            label.y - label.height / 2,
+            label.width,
+            label.height,
+            gap,
+          )
+        ) {
+          labelOverlaps += 1;
+        }
+      }
+      let frameOverlaps = 0;
+      let internalPenalty = 0;
+      for (const frame of frames) {
+        const headerHeight = frame.headerHeight ?? 44;
+        const headerRect = {
+          x: frame.x + 4,
+          y: frame.y + 4,
+          width: frame.width - 8,
+          height: headerHeight - 8,
+        };
+        if (rectsOverlap(left, top, width, height, headerRect.x, headerRect.y, headerRect.width, headerRect.height, 2)) {
+          frameOverlaps += 1;
+          continue;
+        }
+        const insideBody =
+          left >= frame.x + gap &&
+          left + width <= frame.x + frame.width - gap &&
+          top >= frame.y + headerHeight + gap &&
+          top + height <= frame.y + frame.height - gap;
+        const outsideFrame =
+          left + width <= frame.x - gap ||
+          left >= frame.x + frame.width + gap ||
+          top + height <= frame.y - gap ||
+          top >= frame.y + frame.height + gap;
+        if (internalFrames.has(frame)) {
+          if (!insideBody) internalPenalty += 60_000;
+        } else if (!insideBody && !outsideFrame) {
+          frameOverlaps += 1;
+        }
+      }
+      const totalCost =
+        candidate.cost + nodeOverlaps * 1_000_000 + labelOverlaps * 100_000 + frameOverlaps * 2_000_000 + internalPenalty;
+      const evaluated: Evaluated = { ...candidate, cost: totalCost, baseCost: candidate.cost, nodeOverlaps, labelOverlaps, frameOverlaps };
+      if (
+        !best ||
+        evaluated.frameOverlaps < best.frameOverlaps ||
+        (evaluated.frameOverlaps === best.frameOverlaps &&
+          (evaluated.nodeOverlaps < best.nodeOverlaps ||
+            (evaluated.nodeOverlaps === best.nodeOverlaps &&
+              (evaluated.labelOverlaps < best.labelOverlaps ||
+                (evaluated.labelOverlaps === best.labelOverlaps && evaluated.cost < best.cost)))))
+      ) {
+        best = evaluated;
+      }
+    }
+    return best;
+  };
 
-    const isBetter = (
-      candidate: NonNullable<ReturnType<typeof evaluate>>,
-      incumbent: NonNullable<ReturnType<typeof evaluate>>,
-    ) =>
-      candidate.frameOverlaps < incumbent.frameOverlaps ||
-      (candidate.frameOverlaps === incumbent.frameOverlaps &&
-        (candidate.nodeOverlaps < incumbent.nodeOverlaps ||
-          (candidate.nodeOverlaps === incumbent.nodeOverlaps &&
-            (candidate.labelOverlaps < incumbent.labelOverlaps ||
-              (candidate.labelOverlaps === incumbent.labelOverlaps && candidate.cost < incumbent.cost)))));
+  const isBetter = (candidate: Evaluated, incumbent: Evaluated) =>
+    candidate.frameOverlaps < incumbent.frameOverlaps ||
+    (candidate.frameOverlaps === incumbent.frameOverlaps &&
+      (candidate.nodeOverlaps < incumbent.nodeOverlaps ||
+        (candidate.nodeOverlaps === incumbent.nodeOverlaps &&
+          (candidate.labelOverlaps < incumbent.labelOverlaps ||
+            (candidate.labelOverlaps === incumbent.labelOverlaps && candidate.cost < incumbent.cost)))));
 
-    let best = evaluate(generateCandidates(edge, width, height, gap, tSteps, maxPerpendicularSteps, maxDisplacement, bounds));
+  const choosePlacement = (item: (typeof order)[number], width: number, height: number, others: PlacedRecord[]): Evaluated => {
+    const edge = item.edge;
+    let best = evaluateCandidates(
+      item.index,
+      width,
+      height,
+      generateCandidates(edge, width, height, gap, tSteps, maxPerpendicularSteps, maxDisplacement, bounds),
+      others,
+    );
     if (best && (best.frameOverlaps > 0 || best.nodeOverlaps > 0 || best.labelOverlaps > 0)) {
-      const expanded = evaluate(
-        generateCandidates(edge, width, height, gap, Math.max(15, tSteps * 2), Math.max(20, maxPerpendicularSteps * 2), maxDisplacement, bounds),
+      const expanded = evaluateCandidates(
+        item.index,
+        width,
+        height,
+        generateCandidates(
+          edge,
+          width,
+          height,
+          gap,
+          Math.max(61, tSteps * 3),
+          Math.max(20, maxPerpendicularSteps * 2),
+          maxDisplacement,
+          bounds,
+        ),
+        others,
       );
-      if (expanded && isBetter(expanded, best)) {
+      if (expanded && (!best || isBetter(expanded, best))) {
         best = expanded;
       }
     }
@@ -479,19 +519,82 @@ export function resolveEdgeLabelPositions(
         x: (first[0] + last[0]) / 2,
         y: (first[1] + last[1]) / 2,
         cost: 0,
+        baseCost: 0,
         nodeOverlaps: 0,
         labelOverlaps: 0,
         frameOverlaps: 0,
       };
     }
-    placements[item.index] = {
-      key: edge.key,
-      labelX: best.x,
-      labelY: best.y,
-      labelWidth: width,
-      labelHeight: height,
+    return best;
+  };
+
+  const placedByIndex = new Map<number, PlacedRecord>();
+  const itemByIndex = new Map<number, (typeof order)[number]>();
+  const widthByIndex = new Map<number, number>();
+  const heightByIndex = new Map<number, number>();
+
+  for (const item of order) {
+    const edge = item.edge;
+    const width = edge.labelWidth ?? measure(edge.label);
+    const height = edge.labelHeight ?? labelHeight;
+    itemByIndex.set(item.index, item);
+    widthByIndex.set(item.index, width);
+    heightByIndex.set(item.index, height);
+    const others = Array.from(placedByIndex.values());
+    const best = choosePlacement(item, width, height, others);
+    placedByIndex.set(item.index, { index: item.index, x: best.x, y: best.y, width, height, baseCost: best.baseCost });
+  }
+
+  const currentConflicts = (record: PlacedRecord, others: PlacedRecord[]): number => {
+    const evaluated = evaluateCandidates(
+      record.index,
+      record.width,
+      record.height,
+      [{ x: record.x, y: record.y, cost: 0 }],
+      others,
+    );
+    return evaluated ? evaluated.frameOverlaps + evaluated.nodeOverlaps + evaluated.labelOverlaps : 0;
+  };
+
+  for (let pass = 0; pass < 12; pass += 1) {
+    let improved = false;
+    const conflictOrder = Array.from(placedByIndex.values())
+      .map((record) => {
+        const others = Array.from(placedByIndex.values()).filter((entry) => entry.index !== record.index);
+        return { record, conflicts: currentConflicts(record, others) };
+      })
+      .filter((entry) => entry.conflicts > 0)
+      .sort((a, b) => b.conflicts - a.conflicts || a.record.index - b.record.index);
+    for (const entry of conflictOrder) {
+      const record = entry.record;
+      const item = itemByIndex.get(record.index);
+      if (!item) continue;
+      const others = Array.from(placedByIndex.values()).filter((entry) => entry.index !== record.index);
+      const best = choosePlacement(item, record.width, record.height, others);
+      const bestConflicts = best.frameOverlaps + best.nodeOverlaps + best.labelOverlaps;
+      if (bestConflicts < entry.conflicts || (bestConflicts === entry.conflicts && best.baseCost < record.baseCost - 0.01)) {
+        placedByIndex.set(record.index, {
+          index: record.index,
+          x: best.x,
+          y: best.y,
+          width: record.width,
+          height: record.height,
+          baseCost: best.baseCost,
+        });
+        improved = true;
+      }
+    }
+    if (!improved) break;
+  }
+
+  for (const [index, record] of placedByIndex.entries()) {
+    placements[index] = {
+      key: edges[index].key,
+      labelX: record.x,
+      labelY: record.y,
+      labelWidth: record.width,
+      labelHeight: record.height,
     };
-    placed.push({ x: best.x, y: best.y, width, height });
   }
 
   return placements;

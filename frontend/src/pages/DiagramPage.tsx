@@ -51,6 +51,7 @@ import { DiagramCanvas } from "../components/diagram/DiagramCanvas";
 import { VerificationDrawer } from "../components/VerificationDrawer";
 import { WhatIfDrawer } from "../features/what-if";
 import { GraphOverridePanel } from "../features/graph-override";
+import { ExportMenu } from "../features/export";
 import {
   Badge,
   Button,
@@ -61,6 +62,7 @@ import {
   LoadingBlock,
   Modal,
   MoreMenu,
+  SegmentedControl,
   Select,
   SeverityBadge,
   VerificationBadge,
@@ -227,18 +229,27 @@ function buildComplexBoundaryStubs(payload: GraphPayload, clusterIds: string[]):
     const outsideId = srcIn ? edge.target : edge.source;
     const outside = nodeById.get(outsideId);
     const direction = srcIn ? "outbound" : "inbound";
-    const key = `${outsideId}|${direction}|${edge.label}`;
+    const key = outsideId;
     const existing = stubMap.get(key);
     if (existing) {
       existing.count += 1;
+      const directions = new Set(existing.directions ?? [existing.direction]);
+      directions.add(direction);
+      existing.directions = Array.from(directions).sort();
+      if (existing.directions.length > 1) existing.direction = "both";
+      const labels = new Set(existing.edge_labels ?? [existing.edge_label]);
+      labels.add(edge.label);
+      existing.edge_labels = Array.from(labels).sort();
     } else {
       stubMap.set(key, {
         node_key: outsideId,
         label: outside?.label ?? outsideId,
         trust_boundary: outside?.trust_boundary ?? "",
         direction,
+        directions: [direction],
         edge_label: edge.label,
         edge_kind: edge.kind,
+        edge_labels: [edge.label],
         count: 1,
       });
     }
@@ -444,13 +455,15 @@ function NodeDetailDrawer({
                         {finding.verification.compensating_control_type ? ` · ${finding.verification.compensating_control_type}` : ""}
                       </p>
                     </div>
-                  ) : (
-                    <p className="mt-2 text-[11px] text-muted">Chưa có xác minh — cần thu thập bằng chứng thực tế.</p>
-                  )}
+                  ) : null}
                   <div className="mt-2 flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-muted">
-                      {finding.verification ? `Cập nhật ${formatDateTime(finding.verification.updated_at ?? finding.verification.created_at)}` : finding.required_evidence_hint ? "Có gợi ý bằng chứng cần thu thập" : ""}
-                    </span>
+                    {finding.verification ? (
+                      <span className="text-[10px] text-muted">
+                        Cập nhật {formatDateTime(finding.verification.updated_at ?? finding.verification.created_at)}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
                     <Button
                       variant={finding.verification ? "secondary" : "primary"}
                       size="sm"
@@ -481,7 +494,7 @@ function NodeDetailDrawer({
             <ChevronDown className={cn("h-4 w-4 text-muted transition-transform", overrideOpen && "rotate-180")} aria-hidden />
           </button>
           {overrideOpen ? (
-            <div className="mt-3">
+            <div className="collapse-in mt-3">
               <GraphOverridePanel
                 project={project}
                 node={node}
@@ -701,6 +714,7 @@ export function DiagramPage({ project }: { project: Project }) {
   const [whatIfOpen, setWhatIfOpen] = useState(false);
   const [whatIfResult, setWhatIfResult] = useState<WhatIfResult | null>(null);
   const [fitNonce, setFitNonce] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const layersKey = activeLayers.join(",");
@@ -1043,40 +1057,52 @@ export function DiagramPage({ project }: { project: Project }) {
   };
 
   const exportName = (extension: string) => {
-    const suffix = subcluster
-      ? `-${slugify(subcluster.label) || "chi-tiet"}`
+    const view = subcluster
+      ? `chi-tiet-${slugify(subcluster.label) || "khoi"}`
       : focus
-        ? `-loc-${slugify(focus.label) || "loc"}`
-        : "";
-    return `evat-${slugify(project.code) || "du-an"}-diagram${suffix}.${extension}`;
+        ? `focus-${slugify(focus.label) || "loc"}`
+        : mode === "attack"
+          ? "attack-path"
+          : mode === "report"
+            ? "level1"
+            : "level0";
+    return `evat-dfd-${view}.${extension}`;
   };
 
   const handleExportSvg = () => {
     if (!svgRef.current || !layout) return;
     try {
-      downloadSvgReport(svgRef.current, layout, exportName("svg"));
-      toast.success("Đã xuất sơ đồ SVG", exportName("svg"));
+      const filename = exportName("svg");
+      downloadSvgReport(svgRef.current, layout, filename, { background: "#ffffff" });
+      toast.success("Đã xuất sơ đồ SVG", filename);
     } catch (err) {
       toast.error("Không xuất được SVG", errorMessage(err));
     }
   };
 
-  const handleExportPng = async () => {
+  const handleExportPng = async (scale: 2 | 3) => {
     if (!svgRef.current || !layout) return;
+    setExporting(true);
     try {
-      await downloadPngReport(svgRef.current, layout, exportName("png"));
-      toast.success("Đã xuất sơ đồ PNG", exportName("png"));
+      const filename = exportName("png");
+      await downloadPngReport(svgRef.current, layout, filename, { scale, background: "#ffffff" });
+      toast.success(`Đã xuất sơ đồ PNG ${scale}x`, filename);
     } catch (err) {
       toast.error("Không xuất được PNG", errorMessage(err));
+    } finally {
+      setExporting(false);
     }
   };
 
   const handleExportDrawio = async () => {
+    setExporting(true);
     try {
-      await api.overview.exportDrawio(project.id, `evat-${slugify(project.code) || "du-an"}-diagram.drawio`);
+      await api.overview.exportDrawio(project.id, `evat-dfd-${slugify(project.code) || "du-an"}-diagram.drawio`);
       toast.success("Đã xuất sơ đồ Draw.io", "Tệp .drawio tải về từ EVAT");
     } catch (err) {
       toast.error("Không xuất được Draw.io", errorMessage(err));
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -1113,18 +1139,25 @@ export function DiagramPage({ project }: { project: Project }) {
       testId: "diagram-lint-button",
     },
     {
-      label: "Xuất PNG",
+      label: "PNG 2x (nền trắng)",
       icon: <ImageIcon className="h-3.5 w-3.5" />,
-      onClick: () => void handleExportPng(),
-      disabled: !layout || layout.nodes.length === 0,
+      onClick: () => void handleExportPng(2),
+      disabled: !layout || layout.nodes.length === 0 || exporting,
       dividerBefore: true,
-      testId: "diagram-export-png",
+      testId: "diagram-export-png-2x",
+    },
+    {
+      label: "PNG 3x (nền trắng)",
+      icon: <ImageIcon className="h-3.5 w-3.5" />,
+      onClick: () => void handleExportPng(3),
+      disabled: !layout || layout.nodes.length === 0 || exporting,
+      testId: "diagram-export-png-3x",
     },
     {
       label: "Xuất SVG",
       icon: <FileImage className="h-3.5 w-3.5" />,
       onClick: handleExportSvg,
-      disabled: !layout || layout.nodes.length === 0,
+      disabled: !layout || layout.nodes.length === 0 || exporting,
       testId: "diagram-export-svg",
     },
     ...(!subcluster
@@ -1154,6 +1187,50 @@ export function DiagramPage({ project }: { project: Project }) {
       dividerBefore: true,
       testId: "diagram-reset-layout",
     },
+  ];
+
+  const exportMenuItems = [
+    {
+      key: "png-2x",
+      label: "PNG 2x (nền trắng)",
+      hint: exportName("png"),
+      icon: <ImageIcon className="h-3.5 w-3.5" />,
+      onClick: () => void handleExportPng(2),
+      disabled: !layout || layout.nodes.length === 0 || exporting,
+      testId: "diagram-export-menu-png-2x",
+    },
+    {
+      key: "png-3x",
+      label: "PNG 3x (nền trắng)",
+      hint: exportName("png"),
+      icon: <ImageIcon className="h-3.5 w-3.5" />,
+      onClick: () => void handleExportPng(3),
+      disabled: !layout || layout.nodes.length === 0 || exporting,
+      testId: "diagram-export-menu-png-3x",
+    },
+    {
+      key: "svg",
+      label: "SVG chuẩn báo cáo",
+      hint: exportName("svg"),
+      icon: <FileImage className="h-3.5 w-3.5" />,
+      onClick: handleExportSvg,
+      disabled: !layout || layout.nodes.length === 0 || exporting,
+      testId: "diagram-export-menu-svg",
+    },
+    ...(!subcluster
+      ? [
+          {
+            key: "drawio",
+            label: "Sơ đồ Draw.io",
+            hint: "diagram.drawio",
+            icon: <Workflow className="h-3.5 w-3.5" />,
+            onClick: () => void handleExportDrawio(),
+            disabled: loading || exporting,
+            dividerBefore: true,
+            testId: "diagram-export-menu-drawio",
+          },
+        ]
+      : []),
   ];
 
   const crownOptions = useMemo(
@@ -1223,15 +1300,21 @@ export function DiagramPage({ project }: { project: Project }) {
     >
       <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Cổng biên</p>
       <div className="flex flex-wrap gap-1.5">
-        {model.boundaryStubs.slice(0, 8).map((stub, index) => (
+        {model.boundaryStubs.slice(0, 8).map((stub) => (
           <span
-            key={`${stub.node_key}-${stub.direction}-${stub.edge_label}-${index}`}
+            key={stub.node_key}
+            data-testid="boundary-stub-pill"
+            data-stub-node={stub.label}
+            data-stub-count={stub.count}
             className="inline-flex max-w-full items-center gap-1 rounded-full border border-subtle bg-canvas/70 px-2 py-0.5 text-[10px] text-muted"
-            title={`${stub.direction === "outbound" ? "Ra" : "Vào"} · ${stub.edge_label}`}
+            title={`${stub.direction === "outbound" ? "Ra" : stub.direction === "inbound" ? "Vào" : "Hai chiều"} · ${(stub.edge_labels ?? [stub.edge_label]).join(", ")}`}
           >
             <span className="text-primary">↔</span>
             <span className="max-w-[150px] truncate font-medium text-ink">{stub.label}</span>
             {stub.trust_boundary ? <span className="max-w-[80px] truncate">· {stub.trust_boundary}</span> : null}
+            {stub.count > 1 ? (
+              <span className="shrink-0 rounded-full bg-primary/10 px-1 font-semibold text-primary">×{stub.count}</span>
+            ) : null}
           </span>
         ))}
         {model.boundaryStubs.length > 8 ? <span className="text-[10px] text-muted">+{model.boundaryStubs.length - 8}</span> : null}
@@ -1263,24 +1346,18 @@ export function DiagramPage({ project }: { project: Project }) {
         </div>
 
         <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
-          <div className="flex items-center overflow-hidden rounded-lg border border-subtle bg-canvas/50 p-0.5" role="group" aria-label="Chế độ xem sơ đồ">
-            {MODE_ITEMS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-testid={`diagram-mode-${item.id}`}
-                aria-pressed={mode === item.id}
-                disabled={Boolean(subcluster)}
-                onClick={() => setMode(item.id)}
-                className={cn(
-                  "h-7 rounded-md px-2 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-                  mode === item.id ? "bg-primary text-primary-fg shadow-sm" : "text-muted hover:text-ink",
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            items={MODE_ITEMS.map((item) => ({
+              id: item.id,
+              label: item.label,
+              testId: `diagram-mode-${item.id}`,
+              disabled: Boolean(subcluster),
+            }))}
+            active={mode}
+            onChange={(id) => setMode(id as DiagramMode)}
+            ariaLabel="Chế độ xem sơ đồ"
+            testId="dfd-mode-control"
+          />
 
           <div className="relative">
             <Button
@@ -1297,7 +1374,7 @@ export function DiagramPage({ project }: { project: Project }) {
             {filterOpen && !subcluster ? (
               <div
                 data-testid="diagram-filter-popover"
-                className="absolute right-0 z-40 mt-1 w-[286px] rounded-lg border border-subtle bg-surface p-3 shadow-xl"
+                className="pop-in absolute right-0 z-40 mt-1 w-[286px] rounded-lg border border-subtle bg-surface p-3 shadow-xl"
               >
                 <div>
                   <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">Lớp dữ liệu</p>
@@ -1400,6 +1477,11 @@ export function DiagramPage({ project }: { project: Project }) {
           >
             What-If
           </Button>
+          <ExportMenu
+            items={exportMenuItems}
+            disabled={!layout || layout.nodes.length === 0 || exporting}
+            testId="diagram-export-menu"
+          />
           <MoreMenu items={menuItems} testId="diagram-more-menu" buttonClassName="!h-8 !w-8" />
         </div>
       </div>

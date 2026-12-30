@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { FileJson2, FileSpreadsheet, FilterX, RefreshCw, Search, ShieldAlert, Workflow } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FileJson2, FileSpreadsheet, FileUp, FilterX, GitCompareArrows, RefreshCw, Search, ShieldAlert, Workflow } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { CONTROL_LABELS, DOMAIN_LABELS, EXPOSURE_LABELS, SEVERITY_LABELS, STRIDE_LABELS, STRIDE_NAMES_VI, VERIFICATION_STATUS_LABELS } from "../lib/format";
 import type { FindingView, Project, VerificationStatus, VerificationSummary } from "../lib/types";
 import { canWriteProject, useAuthStore } from "../stores/auth";
 import { toast } from "../stores/toast";
 import { KpiLayers } from "../components/KpiLayers";
-import { Badge, Button, Card, EmptyState, ErrorBanner, InfoNote, LoadingBlock, PageHeader, Select, SeverityBadge, VerificationBadge } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorBanner, InfoNote, LoadingBlock, MoreMenu, PageHeader, Select, SeverityBadge, VerificationBadge } from "../components/ui";
 import { VerificationDrawer } from "../components/VerificationDrawer";
 import { ExportMenu } from "../features/export";
 import { BulkVerifyBar } from "../features/bulk-verify";
@@ -25,7 +25,9 @@ export function VerificationsPage({ project }: { project: Project }) {
   const [severityFilter, setSeverityFilter] = useState("");
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
   const [selectedRefs, setSelectedRefs] = useState<Set<string>>(new Set());
-  const [exporting, setExporting] = useState<"json" | "xlsx" | "drawio" | null>(null);
+  const [exporting, setExporting] = useState<"json" | "xlsx" | "drawio" | "retest" | null>(null);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -94,17 +96,45 @@ export function VerificationsPage({ project }: { project: Project }) {
     });
   };
 
-  const exportFile = async (kind: "json" | "xlsx" | "drawio") => {
+  const exportFile = async (kind: "json" | "xlsx" | "drawio" | "retest") => {
     setExporting(kind);
     try {
       if (kind === "json") await api.overview.exportFindingsJson(project.id, `evat-${project.code}-findings.json`);
       else if (kind === "xlsx") await api.overview.exportFindingsXlsx(project.id, `evat-${project.code}-findings.xlsx`);
-      else await api.overview.exportDrawio(project.id, `evat-${project.code}-diagram.drawio`);
+      else if (kind === "retest") {
+        const snaps = (await api.overview.snapshots(project.id)).snapshots;
+        const baseline = snaps.find((item) => item.kind === "BASELINE") ?? snaps[0];
+        if (!baseline) {
+          toast.error("Chưa có snapshot baseline", "Tạo snapshot BASELINE trước khi xuất Excel đối chiếu Retest.");
+          return;
+        }
+        const filename = `evat-${project.code}-retest-diff.xlsx`;
+        await api.overview.exportRetestDiffXlsx(project.id, filename, baseline.id);
+        toast.success("Đã xuất Excel đối chiếu Retest", filename);
+        return;
+      } else await api.overview.exportDrawio(project.id, `evat-${project.code}-diagram.drawio`);
       toast.success("Đã xuất báo cáo", `Tệp evat-${project.code}-${kind === "drawio" ? "diagram.drawio" : `findings.${kind}`}`);
     } catch (err) {
       toast.error("Không xuất được báo cáo", errorMessage(err));
     } finally {
       setExporting(null);
+    }
+  };
+
+  const importExcel = async (file: File) => {
+    setImporting(true);
+    try {
+      const res = await api.findings.importExcel(project.id, file);
+      toast.success(
+        "Đã nhập Excel xác minh",
+        `${res.updated_count} dòng cập nhật · ${res.unchanged_count} dòng không đổi`,
+      );
+      await load();
+    } catch (err) {
+      toast.error("Không nhập được Excel xác minh", errorMessage(err));
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = "";
     }
   };
 
@@ -136,13 +166,22 @@ export function VerificationsPage({ project }: { project: Project }) {
       onClick: () => void exportFile("drawio"),
       disabled: exporting !== null,
     },
+    {
+      key: "retest",
+      label: "Excel đối chiếu Retest",
+      hint: "retest-diff.xlsx",
+      icon: <GitCompareArrows className="h-3.5 w-3.5" />,
+      testId: "export-retest-diff",
+      onClick: () => void exportFile("retest"),
+      disabled: exporting !== null,
+      dividerBefore: true,
+    },
   ];
 
   return (
     <div>
       <PageHeader
         title="Xác minh &amp; Tồn dư"
-        subtitle="Ghi nhận bằng chứng thực tế cho từng phát hiện. EVAT tính lại tồn dư theo ma trận kiểm soát và cập nhật đường tấn công ngay lập tức."
         meta={
           <>
             <span className="text-[11px] text-muted">
@@ -152,9 +191,34 @@ export function VerificationsPage({ project }: { project: Project }) {
         }
         actions={
           <>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".xlsx"
+              className="hidden"
+              data-testid="verifications-import-excel-input"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void importExcel(file);
+              }}
+            />
             <Button variant="secondary" size="sm" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => void load()} disabled={loading}>
               Tải lại
             </Button>
+            <MoreMenu
+              items={[
+                {
+                  label: "Nhập Excel xác minh (.xlsx)",
+                  icon: <FileUp className="h-3.5 w-3.5" />,
+                  hint: "Điền từ file Excel xuất của EVAT, giữ cột ẩn finding_ref_id",
+                  onClick: () => importInputRef.current?.click(),
+                  disabled: importing || !canWrite || project.status === "FINALIZED",
+                  testId: "verifications-import-excel-menu",
+                },
+              ]}
+              testId="verifications-more-menu"
+              buttonClassName="!h-8 !w-8"
+            />
             <ExportMenu items={exportItems} disabled={exporting !== null} />
           </>
         }
@@ -177,7 +241,7 @@ export function VerificationsPage({ project }: { project: Project }) {
         <>
           <KpiLayers summary={summary} />
 
-          <Card className="mt-5">
+          <Card className="mt-4">
             <div className="flex flex-wrap items-center gap-2 border-b border-subtle px-4 py-3">
               <div className="relative min-w-[220px] flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden />

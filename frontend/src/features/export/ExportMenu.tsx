@@ -27,9 +27,14 @@ export function ExportMenu({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [state, setState] = useState<"closed" | "open">("closed");
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setState("closed");
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => setState("open"));
     const onPointer = (event: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
     };
@@ -39,6 +44,7 @@ export function ExportMenu({
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
     return () => {
+      window.cancelAnimationFrame(frame);
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
@@ -61,6 +67,7 @@ export function ExportMenu({
       {open ? (
         <div
           role="menu"
+          data-state={state}
           data-testid="export-menu"
           className="dropdown-panel absolute right-0 z-40 mt-1 min-w-[230px] overflow-hidden rounded-lg border border-subtle bg-surface p-1 shadow-xl"
         >

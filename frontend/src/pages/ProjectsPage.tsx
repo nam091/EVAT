@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   CheckCircle2,
   Database,
@@ -7,6 +7,8 @@ import {
   FolderOpen,
   Layers,
   Lock,
+  Package,
+  PackageOpen,
   Pencil,
   Plus,
   RefreshCw,
@@ -78,6 +80,8 @@ export function ProjectsPage() {
     targetStatus?: ProjectStatus;
   } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
@@ -168,11 +172,40 @@ export function ProjectsPage() {
       const updated = await api.projects.changeStatus(project.id, status);
       toast.success("Đã cập nhật trạng thái dự án", `${updated.name}: ${STATUS_LABELS[updated.status]}`);
       setConfirmState(null);
+      window.dispatchEvent(new CustomEvent("evat:projects-changed"));
       await loadProjects();
     } catch (err) {
       toast.error("Không đổi được trạng thái", errorMessage(err));
     } finally {
       setBusyAction(false);
+    }
+  };
+
+  const exportBundle = async (project: Project) => {
+    const filename = `evat-${project.code}-bundle.evat.zip`;
+    try {
+      await api.projects.exportBundle(project.id, filename);
+      toast.success("Đã xuất bundle", filename);
+    } catch (err) {
+      toast.error("Không xuất được bundle", errorMessage(err));
+    }
+  };
+
+  const importBundle = async (file: File) => {
+    setImporting(true);
+    try {
+      const res = await api.projects.importBundle(file);
+      toast.success(
+        "Đã nhập bundle",
+        `${res.project.name} · ${res.project.code} — ${res.imported.findings} phát hiện, ${res.imported.evidences} bằng chứng`,
+      );
+      window.dispatchEvent(new CustomEvent("evat:projects-changed"));
+      await loadProjects();
+    } catch (err) {
+      toast.error("Không nhập được bundle", errorMessage(err));
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = "";
     }
   };
 
@@ -183,6 +216,7 @@ export function ProjectsPage() {
       const remaining = Object.values(res.remaining_rows ?? {}).reduce((sum, n) => sum + Number(n || 0), 0);
       toast.success("Đã xóa dự án", `Còn ${remaining} bản ghi liên quan trong CSDL.`);
       setConfirmState(null);
+      window.dispatchEvent(new CustomEvent("evat:projects-changed"));
       await loadProjects();
     } catch (err) {
       toast.error("Không xóa được dự án", errorMessage(err));
@@ -196,6 +230,13 @@ export function ProjectsPage() {
     const items: MenuItem[] = [
       { label: "Nạp dữ liệu", icon: <Upload className="h-3.5 w-3.5" />, onClick: () => navigate(`/projects/${project.id}/ingest`) },
       { label: "Mở sơ đồ DFD", icon: <Waypoints className="h-3.5 w-3.5" />, onClick: () => navigate(`/projects/${project.id}/diagram`) },
+      {
+        label: "Xuất bundle (.evat.zip)",
+        icon: <Package className="h-3.5 w-3.5" />,
+        hint: "Mang dữ liệu sang môi trường air-gapped khác",
+        onClick: () => void exportBundle(project),
+        testId: `project-export-bundle-${project.code}`,
+      },
     ];
     if (!canWrite) return items;
     if (project.status !== "FINALIZED") {
@@ -249,9 +290,19 @@ export function ProjectsPage() {
     <div>
       <PageHeader
         title="Dự án &amp; Nạp dữ liệu"
-        subtitle="Mỗi dự án là một phạm vi đánh giá độc lập: nạp dữ liệu quét lỗ hổng, Kubernetes, mạng và Active Directory để dựng đồ thị hợp nhất."
         actions={
           <>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".zip,.evat.zip"
+              className="hidden"
+              data-testid="bundle-import-input"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void importBundle(file);
+              }}
+            />
             <Button
               variant="secondary"
               size="sm"
@@ -262,9 +313,25 @@ export function ProjectsPage() {
               Tải lại
             </Button>
             {canWrite ? (
-              <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openCreate} data-testid="create-project-button">
-                Tạo dự án
-              </Button>
+              <>
+                <MoreMenu
+                  items={[
+                    {
+                      label: "Nhập bundle (.evat.zip)",
+                      icon: <PackageOpen className="h-3.5 w-3.5" />,
+                      hint: "Tạo dự án mới DRAFT, không ghi đè dữ liệu hiện có",
+                      onClick: () => importInputRef.current?.click(),
+                      disabled: importing,
+                      testId: "bundle-import-menu-item",
+                    },
+                  ]}
+                  testId="projects-more-menu"
+                  buttonClassName="!h-9 !w-9"
+                />
+                <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openCreate} data-testid="create-project-button">
+                  Tạo dự án
+                </Button>
+              </>
             ) : null}
           </>
         }
@@ -300,7 +367,7 @@ export function ProjectsPage() {
       ) : (
         <div className="grid gap-4 xl:grid-cols-2" data-testid="project-list">
           {projects.map((project) => (
-            <Card key={project.id} className="flex flex-col" data-testid="project-card">
+            <Card key={project.id} className="flex h-full flex-col" data-testid="project-card">
               <div className="flex items-start justify-between gap-3 px-4 pt-4">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">

@@ -314,6 +314,8 @@ def test_excel_v22_five_sheets_conditional_formatting_and_tcvn(client):
     assert sheet.max_row == 44
     cf_ranges = {str(cf.sqref) for cf in sheet.conditional_formatting}
     assert cf_ranges == {f"G2:G{sheet.max_row}", f"M2:M{sheet.max_row}"}
+    assert sheet.cell(row=1, column=19).value == "finding_ref_id"
+    assert sheet.column_dimensions["S"].hidden is True
     assert all("H" not in rng.split(":")[0] for rng in cf_ranges)
     cf_colors = set()
     cf_formulas = set()
@@ -474,8 +476,11 @@ def test_level0_payload_complex_blocks_and_boundary_stubs(client):
     graph = client.get(f"/api/v1/projects/{pid}/graph", headers=lead).json()
     assert graph["topology_status"] == "OK"
     level0 = graph["level0"]
-    assert level0["frameless"] is True
+    assert level0["frameless"] is False
     assert level0["nodes"] and level0["edges"]
+    assert level0["boundaries"] and all(boundary["trust_boundary"] for boundary in level0["boundaries"])
+    boundary_names = {boundary["name"] for boundary in level0["boundaries"]}
+    assert boundary_names == {node["trust_boundary"] for node in level0["nodes"]}
     ids = {node["id"] for node in level0["nodes"]}
     complex_blocks = [node for node in level0["nodes"] if node.get("is_complex")]
     assert len(complex_blocks) >= 2

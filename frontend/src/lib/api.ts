@@ -3,9 +3,11 @@ import type {
   AuditLog,
   BulkVerificationPayload,
   BulkVerificationResponse,
+  BundleImportResponse,
   CompensatingControl,
   DemoAccount,
   EvidenceAttachment,
+  ExcelImportResponse,
   FindingsResponse,
   Flags,
   GraphPayload,
@@ -209,6 +211,12 @@ export const api = {
     changeStatus: (projectId: string, status: ProjectStatus) =>
       request<Project>(`/projects/${projectId}/status`, { method: "POST", body: { status } }),
     remove: (projectId: string) => request<{ deleted: boolean; remaining_rows: Record<string, number> }>(`/projects/${projectId}`, { method: "DELETE" }),
+    exportBundle: (projectId: string, filename: string) => download(`/projects/${projectId}/bundle`, filename),
+    importBundle: (file: File) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      return request<BundleImportResponse>("/projects/import-bundle", { method: "POST", formData: form });
+    },
     batches: (projectId: string) => request<{ batches: IngestBatch[] }>(`/projects/${projectId}/ingest/batches`),
     auditLogs: (projectId: string) => request<{ logs: AuditLog[] }>(`/projects/${projectId}/audit-logs`),
   },
@@ -263,6 +271,11 @@ export const api = {
       }),
     bulk: (projectId: string, payload: BulkVerificationPayload) =>
       request<BulkVerificationResponse>(`/projects/${projectId}/verifications/bulk`, { method: "POST", body: payload }),
+    importExcel: (projectId: string, file: File) => {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      return request<ExcelImportResponse>(`/projects/${projectId}/verifications/import-excel`, { method: "POST", formData: form });
+    },
   },
   evidences: {
     list: (projectId: string, params: { finding_ref_id?: string; stride_assessment_id?: string } = {}) =>
@@ -313,10 +326,12 @@ export const api = {
     snapshots: (projectId: string) => request<{ snapshots: Snapshot[] }>(`/projects/${projectId}/snapshots`),
     createSnapshot: (projectId: string, payload: { label: string; kind: "BASELINE" | "RETEST" }) =>
       request<Snapshot>(`/projects/${projectId}/snapshots`, { method: "POST", body: payload }),
-    retestDiff: (projectId: string, baselineId: string) =>
-      request<RetestDiff>(`/projects/${projectId}/retest-diff`, { query: { baseline_id: baselineId } }),
+    retestDiff: (projectId: string, baselineId: string, currentId?: string) =>
+      request<RetestDiff>(`/projects/${projectId}/retest-diff`, { query: { baseline_id: baselineId, current_id: currentId || undefined } }),
     exportFindingsJson: (projectId: string, filename: string) => download(`/projects/${projectId}/export/findings.json`, filename),
     exportFindingsXlsx: (projectId: string, filename: string) => download(`/projects/${projectId}/export/findings.xlsx`, filename),
+    exportRetestDiffXlsx: (projectId: string, filename: string, baselineId: string, currentId?: string) =>
+      download(`/projects/${projectId}/export/retest-diff.xlsx`, filename, { baseline_id: baselineId, current_id: currentId || undefined }),
     exportDrawio: (projectId: string, filename: string) => download(`/projects/${projectId}/export/diagram.drawio`, filename),
   },
   admin: {

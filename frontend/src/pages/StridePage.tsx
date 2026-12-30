@@ -30,9 +30,9 @@ import {
   InfoNote,
   LoadingBlock,
   PageHeader,
+  SegmentedControl,
   Select,
   SeverityBadge,
-  Tabs,
 } from "../components/ui";
 
 const CATEGORIES: StrideCategory[] = ["S", "T", "R", "I", "D", "E"];
@@ -501,7 +501,6 @@ export function StridePage({ project }: { project: Project }) {
     <div>
       <PageHeader
         title="Rủi ro &amp; STRIDE"
-        subtitle="Ma trận STRIDE theo từng thành phần và luồng cắt biên. Ô tự động tổng hợp tín hiệu từ dữ liệu đã nạp; ô thủ công lưu bằng chứng và câu trả lời của kỹ sư."
         meta={
           <span className="text-[11px] text-muted">
             Dự án: <strong className="text-ink">{project.name}</strong> · {project.code}
@@ -531,31 +530,32 @@ export function StridePage({ project }: { project: Project }) {
         <>
           <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {[
-              { label: "Đối tượng", value: summary.rows, hint: `${summary.node_rows} thành phần · ${summary.flow_rows} luồng` },
-              { label: "Độ bao phủ", value: `${summary.coverage_pct}%`, hint: `${summary.auto_cells + summary.manual_cells}/${summary.total_cells} ô có dữ liệu` },
-              { label: "Ô tự động", value: summary.auto_cells, hint: "Từ tín hiệu dữ liệu nạp" },
-              { label: "Ô thủ công", value: summary.manual_cells, hint: "Có ghi chú của kỹ sư" },
-              { label: "Ô trống", value: summary.empty_cells, hint: "Chưa có tín hiệu/ghi chú" },
-              { label: "Chưa gán nhãn", value: summary.unmapped_count, hint: "Phát hiện chưa ánh xạ STRIDE" },
+              { label: "Đối tượng", value: summary.rows },
+              { label: "Độ bao phủ", value: `${summary.coverage_pct}%` },
+              { label: "Ô tự động", value: summary.auto_cells },
+              { label: "Ô thủ công", value: summary.manual_cells },
+              { label: "Ô trống", value: summary.empty_cells },
+              { label: "Chưa gán nhãn", value: summary.unmapped_count },
             ].map((tile) => (
               <Card key={tile.label} className="px-3 py-2.5">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">{tile.label}</p>
                 <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-ink">{tile.value}</p>
-                <p className="mt-0.5 text-[10px] leading-snug text-muted">{tile.hint}</p>
               </Card>
             ))}
           </div>
 
           <Card className="mt-4">
-            <div className="flex flex-wrap items-center gap-2 px-4 pt-2">
-              <Tabs
+            <div className="flex flex-wrap items-center gap-2 border-b border-subtle px-4 py-2.5">
+              <SegmentedControl
+                variant="tabs"
                 items={[
-                  { id: "matrix", label: "Ma trận STRIDE", count: filteredRows.length },
-                  { id: "unmapped", label: "Phát hiện chưa gán nhãn", count: matrix.unmapped_findings.length },
+                  { id: "matrix", label: `Ma trận STRIDE (${filteredRows.length})`, testId: "stride-tab-matrix" },
+                  { id: "unmapped", label: `Phát hiện chưa gán nhãn (${matrix.unmapped_findings.length})`, testId: "stride-tab-unmapped" },
                 ]}
                 active={tab}
                 onChange={setTab}
-                className="flex-1 border-b-0"
+                ariaLabel="Chế độ xem STRIDE"
+                testId="stride-tabs"
               />
             </div>
 

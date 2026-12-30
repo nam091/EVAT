@@ -153,7 +153,7 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
       tabIndex={0}
       role="button"
       aria-label={`${label} — ${severityLabel(node.severity)}`}
-      className="cursor-pointer outline-none focus-visible:[&>rect:first-of-type]:stroke-[3]"
+      className="diagram-node cursor-pointer outline-none focus-visible:[&>rect:first-of-type]:stroke-[3]"
       onClick={(event) => {
         event.stopPropagation();
         if (isCluster && onOpenSubdiagram) {
@@ -608,17 +608,19 @@ export function DiagramCanvas({
           </g>
 
           <g data-layer="labels">
-            {layout.edges.map((layoutEdge) => (
-              <EdgeLabel
-                key={layoutEdge.id}
-                layoutEdge={layoutEdge}
-                attackMode={attackMode}
-                onPath={pathEdgeIds.has(layoutEdge.id)}
-                selected={selectedEdgeId === layoutEdge.id}
-                hoverNodeId={hoverNodeId}
-                onSelect={onSelectEdge}
-              />
-            ))}
+            {layout.edges
+              .filter((layoutEdge) => Boolean(layoutEdge.displayLabel))
+              .map((layoutEdge) => (
+                <EdgeLabel
+                  key={layoutEdge.id}
+                  layoutEdge={layoutEdge}
+                  attackMode={attackMode}
+                  onPath={pathEdgeIds.has(layoutEdge.id)}
+                  selected={selectedEdgeId === layoutEdge.id}
+                  hoverNodeId={hoverNodeId}
+                  onSelect={onSelectEdge}
+                />
+              ))}
           </g>
         </g>
       </svg>
@@ -761,6 +763,7 @@ function EdgeShape({
           strokeWidth={2.2}
           strokeDasharray="6 5"
           strokeLinecap="round"
+          className="whatif-eliminated-dash"
           pointerEvents="none"
         />
       ) : null}

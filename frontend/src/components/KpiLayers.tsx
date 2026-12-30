@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2, ShieldAlert, TrendingDown } from "lucide-react";
 import type { ResidualSeverity, Severity, VerificationSummary, VerificationStatus } from "../lib/types";
 import { SEVERITY_LABELS, VERIFICATION_STATUS_LABELS } from "../lib/format";
-import { Badge, Card } from "./ui";
+import { AnimatedNumber, Badge, Card } from "./ui";
 
 const ORIGINAL_ORDER: Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"];
 const RESIDUAL_ORDER: ResidualSeverity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "NONE"];
@@ -38,22 +38,17 @@ function StackedBar({ counts, order, total }: { counts: Record<string, number>; 
 function LayerCard({
   step,
   title,
-  caption,
   children,
 }: {
   step: number;
   title: string;
-  caption: string;
   children: React.ReactNode;
 }) {
   return (
-    <Card className="flex flex-col p-4" data-testid={`kpi-layer-${step}`}>
-      <div className="flex items-start gap-2.5">
+    <Card className="flex h-full flex-col p-4" data-testid={`kpi-layer-${step}`}>
+      <div className="flex items-center gap-2.5">
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-[11px] font-bold text-primary">{step}</span>
-        <div className="min-w-0">
-          <h3 className="text-[13px] font-semibold text-ink">{title}</h3>
-          <p className="min-h-[16px] text-[11px] leading-snug text-muted">{caption}</p>
-        </div>
+        <h3 className="min-w-0 truncate text-[13px] font-semibold text-ink">{title}</h3>
       </div>
       <div className="mt-3 flex flex-1 flex-col">{children}</div>
     </Card>
@@ -70,9 +65,9 @@ export function KpiLayers({ summary, showLateral = true }: { summary: Verificati
 
   return (
     <div className="grid gap-4 xl:grid-cols-3">
-      <LayerCard step={1} title="Phơi nhiễm gốc" caption="Theo mức độ từ nguồn quét, trước mọi xác minh">
+      <LayerCard step={1} title="Phơi nhiễm gốc">
         <div className="flex items-end gap-2">
-          <span className="text-kpi font-semibold tabular-nums text-ink">{total}</span>
+          <AnimatedNumber value={total} className="text-kpi font-semibold text-ink" testId="kpi-total" />
           <span className="pb-1 text-xs text-muted">phát hiện đang hiệu lực</span>
         </div>
         <div className="mt-2">
@@ -93,9 +88,9 @@ export function KpiLayers({ summary, showLateral = true }: { summary: Verificati
         </p>
       </LayerCard>
 
-      <LayerCard step={2} title="Độ bao phủ xác minh" caption="Bằng chứng đã thu thập và kết luận của kỹ sư">
+      <LayerCard step={2} title="Độ bao phủ xác minh">
         <div className="flex items-end gap-2">
-          <span className="text-kpi font-semibold tabular-nums text-ink">{summary.coverage_pct}%</span>
+          <AnimatedNumber value={summary.coverage_pct} decimals={1} suffix="%" className="text-kpi font-semibold text-ink" testId="kpi-coverage" />
           <span className="pb-1 text-xs text-muted">
             đã xác minh {summary.verified_count}/{total}
           </span>
@@ -133,15 +128,15 @@ export function KpiLayers({ summary, showLateral = true }: { summary: Verificati
         </div>
       </LayerCard>
 
-      <LayerCard step={3} title="Tồn dư sau kiểm soát" caption="Mức độ còn lại sau kiểm soát giảm thiểu">
+      <LayerCard step={3} title="Tồn dư sau kiểm soát">
         <div className="flex items-end justify-between gap-2">
           <div className="flex items-end gap-2">
-            <span className="text-kpi font-semibold tabular-nums text-ink">{residualHighCritical}</span>
+            <AnimatedNumber value={residualHighCritical} className="text-kpi font-semibold text-ink" testId="kpi-residual-high" />
             <span className="pb-1 text-xs text-muted">Cao/Nghiêm trọng còn lại</span>
           </div>
           <Badge tone={summary.reduction_pct > 0 ? "pass" : "neutral"} className="mb-1">
             <TrendingDown className="h-3 w-3" aria-hidden />
-            Giảm {summary.reduction_pct}%
+            Giảm <AnimatedNumber value={summary.reduction_pct} decimals={1} suffix="%" />
           </Badge>
         </div>
         <div className="mt-2 space-y-1.5">
@@ -150,14 +145,14 @@ export function KpiLayers({ summary, showLateral = true }: { summary: Verificati
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas ring-1 ring-subtle">
               <div className="h-full rounded-full bg-muted/50" style={{ width: `${originalPct}%` }} />
             </div>
-            <span className="w-8 shrink-0 text-right tabular-nums text-ink">{summary.risk_score_original}</span>
+            <AnimatedNumber value={summary.risk_score_original} decimals={Number.isInteger(summary.risk_score_original) ? 0 : 1} className="w-8 shrink-0 text-right text-ink" />
           </div>
           <div className="flex items-center gap-2 text-[10px] text-muted">
             <span className="w-14 shrink-0">Tồn dư</span>
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-canvas ring-1 ring-subtle">
               <div className="kpi-bar-fill h-full rounded-full bg-primary" style={{ width: `${residualPct}%` }} />
             </div>
-            <span className="w-8 shrink-0 text-right tabular-nums text-ink">{summary.risk_score_residual}</span>
+            <AnimatedNumber value={summary.risk_score_residual} decimals={Number.isInteger(summary.risk_score_residual) ? 0 : 1} className="w-8 shrink-0 text-right text-ink" />
           </div>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-1.5">

@@ -14,7 +14,7 @@ import type {
   WhatIfResult,
 } from "../../lib/types";
 import { toast } from "../../stores/toast";
-import { Badge, Button, Drawer, ErrorBanner, Select } from "../../components/ui";
+import { AnimatedNumber, Badge, Button, Drawer, ErrorBanner, Select } from "../../components/ui";
 
 const ACTION_TYPES: { value: WhatIfActionType; label: string }[] = [
   { value: "BLOCK_NODE", label: "Chặn node / khối" },
@@ -284,7 +284,7 @@ export function WhatIfDrawer({
         </div>
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-4">
         <section className="rounded-lg border border-subtle bg-canvas/40 p-3" data-testid="remediation-section">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
@@ -335,7 +335,6 @@ export function WhatIfDrawer({
                           <div className="min-w-0">
                             <p className="font-mono text-[10.5px] font-semibold text-primary">Bước {step.step}</p>
                             <p className="mt-0.5 text-[12px] font-medium text-ink">{step.title}</p>
-                            <p className="mt-0.5 text-[10.5px] leading-snug text-muted">{step.description}</p>
                           </div>
                           <Badge
                             tone={step.effort === "LOW" ? "pass" : step.effort === "MEDIUM" ? "medium" : "high"}
@@ -616,23 +615,23 @@ export function WhatIfDrawer({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded-lg border border-subtle bg-surface px-3 py-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Trước</p>
-                <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-ink" data-testid="what-if-paths-before">{result.paths_before}</p>
+                <AnimatedNumber value={result.paths_before} className="mt-0.5 block text-[20px] font-semibold text-ink" testId="what-if-paths-before" />
                 <p className="text-[10px] text-muted">đường tấn công</p>
               </div>
               <div className="rounded-lg border border-subtle bg-surface px-3 py-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Sau</p>
-                <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-ink" data-testid="what-if-paths-after">{result.paths_after}</p>
+                <AnimatedNumber value={result.paths_after} className="mt-0.5 block text-[20px] font-semibold text-ink" testId="what-if-paths-after" />
                 <p className="text-[10px] text-muted">đường tấn công</p>
               </div>
               <div className="rounded-lg border border-subtle bg-surface px-3 py-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Giảm phơi nhiễm</p>
-                <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-pass" data-testid="what-if-exposure-reduction">-{result.exposure_reduction_pct}%</p>
+                <AnimatedNumber value={result.exposure_reduction_pct} prefix="-" suffix="%" className="mt-0.5 block text-[20px] font-semibold text-pass" testId="what-if-exposure-reduction" />
                 <p className="text-[10px] text-muted">{result.paths_eliminated} đường bị triệt tiêu</p>
               </div>
               <div className="rounded-lg border border-subtle bg-surface px-3 py-2">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Điểm rủi ro</p>
-                <p className="mt-0.5 text-[20px] font-semibold tabular-nums text-ink">
-                  {result.risk_score_before} → {result.risk_score_after}
+                <p className="mt-0.5 flex items-center gap-1 text-[20px] font-semibold tabular-nums text-ink">
+                  <AnimatedNumber value={result.risk_score_before} /> <span>→</span> <AnimatedNumber value={result.risk_score_after} />
                 </p>
                 <p className="text-[10px] text-muted">giảm {result.risk_score_reduction_pct}%</p>
               </div>

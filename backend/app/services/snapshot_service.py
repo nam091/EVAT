@@ -130,12 +130,19 @@ def list_snapshots(session: Session, project: Project) -> list[dict[str, Any]]:
     return [_serialize(row) for row in rows]
 
 
-def retest_diff(session: Session, project: Project, baseline_id: str) -> dict[str, Any]:
+def retest_diff(session: Session, project: Project, baseline_id: str, current_id: str | None = None) -> dict[str, Any]:
     baseline = session.get(AssessmentSnapshot, baseline_id)
     if baseline is None or baseline.project_id != project.id:
         raise ApiError(404, "SNAPSHOT_NOT_FOUND", "Không tìm thấy snapshot baseline.")
     base_payload = baseline.payload or {}
-    current = _state_payload(session, project)
+    current_snapshot = None
+    if current_id:
+        current_snapshot = session.get(AssessmentSnapshot, current_id)
+        if current_snapshot is None or current_snapshot.project_id != project.id:
+            raise ApiError(404, "SNAPSHOT_NOT_FOUND", "Không tìm thấy snapshot so sánh.")
+        current = current_snapshot.payload or {}
+    else:
+        current = _state_payload(session, project)
 
     def key_of(item: dict[str, Any]) -> str:
         return f"{item['source_domain']}:{item['finding_ref_id']}"
@@ -170,7 +177,7 @@ def retest_diff(session: Session, project: Project, baseline_id: str) -> dict[st
     paths_still_open = [cur_paths[h] for h in sorted(set(base_paths) & set(cur_paths))]
     return {
         "baseline": _serialize(baseline),
-        "current": {"summary": current["summary"]},
+        "current": _serialize(current_snapshot) if current_snapshot is not None else {"label": "Trạng thái hiện tại", "kind": "LIVE", "summary": current["summary"], "live": True},
         "findings": {"fixed": fixed, "still_open": still_open, "new": new},
         "paths": {"blocked": paths_blocked, "still_open": paths_still_open, "new": paths_new},
         "summary": {

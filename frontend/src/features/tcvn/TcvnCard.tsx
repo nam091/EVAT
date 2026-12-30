@@ -11,10 +11,9 @@ function statusTone(status: TcvnGroup["status"]): "pass" | "medium" | "high" {
 export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
   const disclaimer = tcvn.disclaimer || TCVN_DISCLAIMER;
   return (
-    <Card data-testid="tcvn-card">
+    <Card className="flex h-full flex-col" data-testid="tcvn-card">
       <CardHeader
         title="Ánh xạ TCVN 11930:2017"
-        subtitle={tcvn.title || "Yêu cầu cơ bản về an toàn hệ thống thông tin theo cấp độ"}
         actions={
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             <span data-testid="tcvn-disclaimer">
@@ -26,7 +25,7 @@ export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
           </div>
         }
       />
-      <CardBody className="space-y-4">
+      <CardBody className="flex-1 space-y-4">
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {tcvn.groups.map((group) => {
             const unresolvedPct = group.total > 0 ? Math.min(100, Math.round((group.unresolved / group.total) * 100)) : 0;
@@ -36,9 +35,6 @@ export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
                   <p className="text-[12px] font-semibold text-ink">{group.name}</p>
                   <Badge tone={statusTone(group.status)}>{group.status_label}</Badge>
                 </div>
-                <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-muted" title={group.requirement}>
-                  {group.requirement}
-                </p>
                 <div className="mt-2 flex items-center justify-between text-[10px] text-muted">
                   <span>
                     <strong className="text-ink">{group.unresolved}</strong>/{group.total} phát hiện cần xử lý

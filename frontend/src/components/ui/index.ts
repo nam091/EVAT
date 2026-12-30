@@ -5,6 +5,7 @@ export { cn } from "./cn";
 export { Drawer } from "./Drawer";
 export { Modal, ConfirmDialog } from "./Modal";
 export { MoreMenu, type MenuItem } from "./MoreMenu";
+export { AnimatedNumber, SegmentedControl, type SegmentedItem } from "./motion";
 export { Select } from "./Select";
 export { EmptyState, ErrorBanner, InfoNote, LoadingBlock } from "./States";
 export { Tabs, type TabItem } from "./Tabs";

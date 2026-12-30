@@ -1,12 +1,14 @@
 import { chromium } from "playwright";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { inflateSync } from "node:zlib";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.EVAT_BASE_URL || "http://127.0.0.1:8091";
-const SHOT_DIR = process.env.EVAT_SHOT_DIR || path.join(os.homedir(), ".capy/work/evat-shots-v22");
+const SHOT_DIR = process.env.EVAT_SHOT_DIR || path.join(os.homedir(), ".capy/work/evat-shots-v23");
 const EVIDENCE_DIR = process.env.EVAT_EVIDENCE_DIR || path.join(os.homedir(), ".capy/work/evat-evidences");
 const HEADLESS = process.env.EVAT_HEADED !== "1";
 mkdirSync(SHOT_DIR, { recursive: true });
@@ -456,10 +458,183 @@ page.waitForFunction = async (fn, arg, options = {}) => {
 };
 
 const stamp = Date.now().toString().slice(-7);
-const tempProjectName = `QA v22 ${stamp}`;
-const tempProjectCode = `QA22-${stamp}`;
+const tempProjectName = `QA v23 ${stamp}`;
+const tempProjectCode = `QA23-${stamp}`;
 let tempProjectId = null;
+let importedBundleProjectId = null;
 let evidenceSnapshotBefore = [];
+const PYTHON = process.env.EVAT_PYTHON || path.join(os.homedir(), ".capy/work/evat-venv/bin/python");
+
+function readPng(filePath) {
+  const buf = readFileSync(filePath);
+  assert(buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a", `not a PNG: ${filePath}`);
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  const idat = [];
+  while (offset < buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
+    const data = buf.subarray(offset + 8, offset + 8 + len);
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+    } else if (type === "IDAT") {
+      idat.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+    offset += 12 + len;
+  }
+  const channels = colorType === 6 ? 4 : colorType === 2 ? 3 : colorType === 0 ? 1 : colorType === 4 ? 2 : 0;
+  assert(channels > 0 && bitDepth === 8, `unsupported PNG format colorType=${colorType} bitDepth=${bitDepth}`);
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  const out = Buffer.alloc(stride * height);
+  let pos = 0;
+  let prev = Buffer.alloc(stride);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[pos];
+    pos += 1;
+    const line = Buffer.from(raw.subarray(pos, pos + stride));
+    pos += stride;
+    for (let x = 0; x < stride; x += 1) {
+      const a = x >= channels ? line[x - channels] : 0;
+      const b = prev[x];
+      const c = x >= channels ? prev[x - channels] : 0;
+      let val = line[x];
+      if (filter === 1) val = (val + a) & 255;
+      else if (filter === 2) val = (val + b) & 255;
+      else if (filter === 3) val = (val + Math.floor((a + b) / 2)) & 255;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+        val = (val + pr) & 255;
+      }
+      line[x] = val;
+    }
+    line.copy(out, y * stride);
+    prev = line;
+  }
+  const pixel = (x, y) => Array.from(out.subarray((y * width + x) * channels, (y * width + x) * channels + channels));
+  return { width, height, colorType, pixel };
+}
+
+async function labelQualityCheck(page) {
+  return page.evaluate(() => {
+    const labels = Array.from(document.querySelectorAll("[data-label-for]")).map((el) => ({
+      text: el.getAttribute("data-label-text") || "",
+      x: Number(el.getAttribute("data-label-x") || 0),
+      y: Number(el.getAttribute("data-label-y") || 0),
+      w: Number(el.getAttribute("data-label-w") || 0),
+      h: Number(el.getAttribute("data-label-h") || 0),
+    }));
+    const edges = Array.from(document.querySelectorAll("path[data-edge-id]")).map((el) => ({
+      label: el.getAttribute("data-edge-label") || "",
+      points: JSON.parse(el.getAttribute("data-points") || "[]"),
+    }));
+    const frames = Array.from(document.querySelectorAll("[data-frame]")).map((g) => {
+      const r = g.querySelector(":scope > rect");
+      return {
+        key: g.getAttribute("data-frame"),
+        x: Number(r?.getAttribute("x") || 0),
+        y: Number(r?.getAttribute("y") || 0),
+        w: Number(r?.getAttribute("width") || 0),
+        h: Number(r?.getAttribute("height") || 0),
+      };
+    });
+    const segDist = (px, py, a, b) => {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len2 = dx * dx + dy * dy;
+      let t = len2 ? ((px - a[0]) * dx + (py - a[1]) * dy) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+    };
+    let maxDistance = 0;
+    const distances = [];
+    for (const label of labels) {
+      let best = Infinity;
+      for (const edge of edges) {
+        for (let i = 0; i < edge.points.length - 1; i += 1) {
+          best = Math.min(best, segDist(label.x, label.y, edge.points[i], edge.points[i + 1]));
+        }
+      }
+      distances.push({ text: label.text, dist: Number.isFinite(best) ? Number(best.toFixed(1)) : 9999 });
+      maxDistance = Math.max(maxDistance, Number.isFinite(best) ? best : 9999);
+    }
+    const internalOutside = [];
+    for (const label of labels) {
+      const lx = label.x - label.w / 2;
+      const ly = label.y - label.h / 2;
+      for (const frame of frames) {
+        const insideBody =
+          lx >= frame.x + 6 && lx + label.w <= frame.x + frame.w - 6 && ly >= frame.y + 44 + 6 && ly + label.h <= frame.y + frame.h - 6;
+        const insideOuter =
+          lx >= frame.x - 1 && lx + label.w <= frame.x + frame.w + 1 && ly >= frame.y - 1 && ly + label.h <= frame.y + frame.h + 1;
+        if (insideOuter && !insideBody) internalOutside.push({ text: label.text, frame: frame.key });
+      }
+    }
+    const merged = labels.filter((label) => label.text.includes(" · ") || /×\d+/.test(label.text)).map((label) => label.text);
+    return { labelCount: labels.length, edgeCount: edges.length, merged, maxDistance: Number(maxDistance.toFixed(1)), internalOutside, distances };
+  });
+}
+
+function modifyVerificationWorkbook(sourcePath, targetPath, metaPath) {
+  const script = `
+import json, sys
+from openpyxl import load_workbook
+src, dst, meta = sys.argv[1], sys.argv[2], sys.argv[3]
+wb = load_workbook(src)
+ws = wb["Bảng 3 lớp"]
+headers = [c.value for c in ws[1]]
+idx = {h: i + 1 for i, h in enumerate(headers)}
+rows = [r for r in range(2, ws.max_row + 1) if str(ws.cell(row=r, column=idx["Trạng thái xác minh"]).value or "") == "Chưa xác minh"]
+a, b = rows[0], rows[1]
+ref_a = str(ws.cell(row=a, column=idx["finding_ref_id"]).value)
+ref_b = str(ws.cell(row=b, column=idx["finding_ref_id"]).value)
+ws.cell(row=a, column=idx["Trạng thái xác minh"], value="Giảm thiểu bằng kiểm soát")
+ws.cell(row=a, column=idx["Bằng chứng xác minh"], value="Bằng chứng Playwright: phân vùng cách ly đã xác nhận")
+ws.cell(row=a, column=idx["Kiểm soát bù"], value="Phân vùng cách ly")
+ws.cell(row=b, column=idx["Trạng thái xác minh"], value="Đã xác nhận")
+ws.cell(row=b, column=idx["Bằng chứng xác minh"], value="Bằng chứng Playwright: đã đối chiếu log thực tế")
+ws.cell(row=b, column=idx["Kiểm soát bù"], value="")
+wb.save(dst)
+with open(meta, "w", encoding="utf-8") as fh:
+    json.dump({"ref_a": ref_a, "ref_b": ref_b}, fh)
+`;
+  execFileSync(PYTHON, ["-c", script, sourcePath, targetPath, metaPath], { stdio: "pipe" });
+  return JSON.parse(readFileSync(metaPath, "utf8"));
+}
+
+function makeInvalidVerificationWorkbook(sourcePath, targetPath) {
+  const script = `
+import sys
+from openpyxl import load_workbook
+src, dst = sys.argv[1], sys.argv[2]
+wb = load_workbook(src)
+ws = wb["Bảng 3 lớp"]
+headers = [c.value for c in ws[1]]
+idx = {h: i + 1 for i, h in enumerate(headers)}
+rows = [r for r in range(2, ws.max_row + 1) if str(ws.cell(row=r, column=idx["Trạng thái xác minh"]).value or "") == "Chưa xác minh"]
+a, b = rows[0], rows[1]
+ws.cell(row=a, column=idx["Trạng thái xác minh"], value="Đã xác nhận")
+ws.cell(row=a, column=idx["Bằng chứng xác minh"], value="")
+ws.cell(row=b, column=idx["Trạng thái xác minh"], value="Giảm thiểu bằng kiểm soát")
+ws.cell(row=b, column=idx["Bằng chứng xác minh"], value="Có ghi chú nhưng sai kiểm soát")
+ws.cell(row=b, column=idx["Kiểm soát bù"], value="Kiểm soát không tồn tại")
+wb.save(dst)
+`;
+  execFileSync(PYTHON, ["-c", script, sourcePath, targetPath], { stdio: "pipe" });
+}
+
 
 try {
   note("0. Login page + lead login");
@@ -474,7 +649,7 @@ try {
   const demoCard = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
   record("seeded-demo-project-visible", (await demoCard.count()) === 1, "EVAT-DEMO visible after login");
   const health = await api(null, "/health");
-  record("health-version-2-2-0", health.version === "2.2.0" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
+  record("health-version-2-3-0", health.version === "2.3.0" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
   const indexResponse = await fetch(`${BASE}/`);
   const cspHeader = indexResponse.headers.get("content-security-policy") || "";
   record("csp-worker-src", cspHeader.includes("worker-src 'self' blob:"), cspHeader.slice(0, 160));
@@ -486,7 +661,7 @@ try {
   const temp = await api(leadToken, "/projects", {
     method: "POST",
     expectStatus: 201,
-    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.2.0 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
+    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.3.0 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
   });
   tempProjectId = temp.id;
   await page.goto(`${BASE}/#/projects/${tempProjectId}/ingest`, { waitUntil: "domcontentloaded" });
@@ -514,8 +689,16 @@ try {
   await shot(page, "ingest-host-audit-result");
 
   const archCardText = await page.locator('[data-testid="ingest-card-architecture"]').innerText();
-  record("ingest-architecture-card-v1", archCardText.includes("Kiến trúc bổ sung (YAML/JSON)"), archCardText.split("\n")[0]);
-  await page.click('[data-testid="arch-tools-button"]');
+  const archButtonCount = await page.locator('[data-testid="arch-tools"] button').count();
+  record(
+    "ingest-architecture-card-v1",
+    archCardText.includes("Kiến trúc bổ sung (YAML/JSON)") &&
+      archButtonCount === 2 &&
+      archCardText.includes("Tải mẫu YAML") &&
+      archCardText.includes("Sao chép Prompt AI") &&
+      !archCardText.includes("Thành phần và luồng dữ liệu khai báo theo schema"),
+    `${archCardText.split("\n")[0]} buttons=${archButtonCount}`,
+  );
   await page.waitForSelector('[data-testid="arch-sample-download"]', { timeout: 5000 });
   const samplePath = path.join(SHOT_DIR, "evat-arch-v1-sample.yaml");
   const sampleDownload = await downloadByClick(page, () => page.click('[data-testid="arch-sample-download"]'), samplePath);
@@ -539,13 +722,18 @@ try {
   );
   await shot(page, "ingest-architecture-result");
 
-  note("2. Demo DFD v2.2: Level0 frameless, complex blocks, geometry 1440/1280/1024, Focus, Level1 breadcrumb/stubs, exports");
+  note("2. Demo DFD v2.3: Level0 Trust Boundary frames, complex blocks, merged labels, geometry 1440/1280/1024, Focus, Level1 stubs, report exports");
   await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
   await waitDiagramReady(page, { minNodes: 8 });
   await clearToasts(page);
   const demoGraph = await api(leadToken, `/projects/${demoProject.id}/graph`);
   const level0 = demoGraph.level0;
-  assert(level0 && level0.frameless === true, "level0 payload missing frameless");
+  assert(level0 && level0.frameless === false && Array.isArray(level0.boundaries) && level0.boundaries.length > 0, "level0 payload missing trust-boundary frames");
+  const baselineSnap = await api(leadToken, `/projects/${demoProject.id}/snapshots`, {
+    method: "POST",
+    expectStatus: 201,
+    body: { label: `Baseline QA v2.3 ${stamp}`, kind: "BASELINE" },
+  });
   const complexBlocks = level0.nodes.filter((node) => node.is_complex);
   const modeButtons = await page.locator('[data-testid^="diagram-mode-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
   const modeLabels = await page.locator('[data-testid^="diagram-mode-"]').allInnerTexts();
@@ -558,23 +746,79 @@ try {
   record("no-attack-tree-word-ui", !/attack tree/i.test(bodyText), "no Attack Tree UI");
   const level0State = await page.evaluate(() => ({
     frames: document.querySelectorAll("[data-frame]").length,
+    frameKeys: Array.from(document.querySelectorAll("[data-frame]")).map((el) => el.getAttribute("data-frame")).sort(),
     complex: document.querySelectorAll('[data-node-id][data-complex="true"]').length,
     complexBorders: document.querySelectorAll('[data-complex-border="true"]').length,
     nodes: document.querySelectorAll("[data-node-id]").length,
     edges: document.querySelectorAll("path[data-edge-id]").length,
   }));
+  const expectedBoundaryNames = level0.boundaries.map((boundary) => boundary.name).sort();
   record(
-    "diagram-level0-frameless-complex",
-    level0State.frames === 0 &&
+    "diagram-level0-trust-boundary-frames-complex",
+    level0State.frames === level0.boundaries.length &&
+      JSON.stringify(level0State.frameKeys) === JSON.stringify(expectedBoundaryNames) &&
       level0State.complex === complexBlocks.length &&
       level0State.complexBorders === complexBlocks.length &&
       level0State.nodes === level0.nodes.length &&
       level0State.edges === level0.edges.length,
-    `frames=${level0State.frames} complex=${level0State.complex}/${complexBlocks.length} borders=${level0State.complexBorders} nodes=${level0State.nodes}/${level0.nodes.length} edges=${level0State.edges}/${level0.edges.length}`,
+    `frames=${level0State.frames}/${level0.boundaries.length} complex=${level0State.complex}/${complexBlocks.length} borders=${level0State.complexBorders} nodes=${level0State.nodes}/${level0.nodes.length} edges=${level0State.edges}/${level0.edges.length}`,
   );
   const geo1440 = await geometryCheck(page, "demo-level0-1440", { minZoom: 0.7, minNodes: level0.nodes.length, expectNodes: level0.nodes.length, expectEdges: level0.edges.length });
   record("geometry-label-boundary-overlap-0", geo1440.labelBoundaryBorderOverlap === 0 && geo1440.headerBadgeOverlap === 0, `labelFrame=${geo1440.labelBoundaryBorderOverlap} headerBadge=${geo1440.headerBadgeOverlap}`);
+  const labelQuality = await labelQualityCheck(page);
+  record(
+    "diagram-level0-labels-merged-anchored",
+    labelQuality.labelCount < labelQuality.edgeCount &&
+      labelQuality.merged.length >= 1 &&
+      labelQuality.maxDistance <= 80 &&
+      labelQuality.internalOutside.length === 0,
+    `labels=${labelQuality.labelCount}/${labelQuality.edgeCount} merged=${labelQuality.merged.length} maxDist=${labelQuality.maxDistance} internalOutside=${labelQuality.internalOutside.length} sample=${labelQuality.merged.slice(0, 3).join(" | ")}`,
+  );
+  await page.mouse.move(10, 10);
   await shot(page, "dfd-level0-1440");
+
+  await page.click('[data-testid="diagram-more-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-png-2x"]', { timeout: 5000 });
+  const level0Png2Path = path.join(SHOT_DIR, "evat-dfd-level0.png");
+  const level0Png2 = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-2x"]'), level0Png2Path);
+  const png2Info = readPng(level0Png2Path);
+  record(
+    "diagram-export-level0-png-2x-white",
+    level0Png2.filename === "evat-dfd-level0.png" && level0Png2.size > 5000 && png2Info.width >= 1800 && png2Info.pixel(2, 2).every((v) => v === 255),
+    `${level0Png2.filename} ${png2Info.width}x${png2Info.height} corner=${png2Info.pixel(2, 2).join(",")}`,
+  );
+  await page.click('[data-testid="diagram-more-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-png-3x"]', { timeout: 5000 });
+  const level0Png3Path = path.join(SHOT_DIR, "evat-dfd-level0@3x.png");
+  const level0Png3 = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-3x"]'), level0Png3Path);
+  const png3Info = readPng(level0Png3Path);
+  const ratio3to2 = png3Info.width / png2Info.width;
+  record(
+    "diagram-export-level0-png-3x-white",
+    level0Png3.filename === "evat-dfd-level0.png" && Math.abs(ratio3to2 - 1.5) < 0.02 && png3Info.pixel(2, 2).every((v) => v === 255),
+    `${level0Png3.filename} ${png3Info.width}x${png3Info.height} ratio=${ratio3to2.toFixed(3)}`,
+  );
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="export-menu"]', { timeout: 5000 });
+  const level0SvgPath = path.join(SHOT_DIR, "evat-dfd-level0.svg");
+  const level0Svg = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-svg"]'), level0SvgPath);
+  const level0SvgText = readFileSync(level0SvgPath, "utf8");
+  record(
+    "diagram-export-level0-dropdown-svg-report",
+    level0Svg.filename === "evat-dfd-level0.svg" && level0SvgText.includes("<svg") && level0SvgText.includes('fill="#ffffff"') && level0SvgText.includes("--canvas: #ffffff") && level0SvgText.includes("External") && level0SvgText.includes("CORP.EVAT.LOCAL"),
+    `${level0Svg.filename} (${level0Svg.size} bytes)`,
+  );
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="export-menu"]', { timeout: 5000 });
+  const level0DropdownPngPath = path.join(SHOT_DIR, "evat-dfd-level0-dropdown-3x.png");
+  const level0DropdownPng = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-png-3x"]'), level0DropdownPngPath);
+  const dropdownPngInfo = readPng(level0DropdownPngPath);
+  record(
+    "diagram-export-level0-dropdown-png-3x",
+    level0DropdownPng.filename === "evat-dfd-level0.png" && dropdownPngInfo.width === png3Info.width && dropdownPngInfo.pixel(2, 2).every((v) => v === 255),
+    `${level0DropdownPng.filename} ${dropdownPngInfo.width}x${dropdownPngInfo.height}`,
+  );
+  await clearToasts(page);
   const noOverflow1440 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   record("layout-no-horizontal-overflow-1440", noOverflow1440, "1440px");
 
@@ -646,7 +890,19 @@ try {
     focusState.pill.includes("Đang lọc: DB-01") && /\(\d+\/\d+ khối\)/.test(focusState.pill) && focusState.pill.includes("×") && focusState.nodes > 0 && focusState.nodes < demoGraph.nodes.length,
     `${focusState.pill.trim()} nodes=${focusState.nodes}/${demoGraph.nodes.length}`,
   );
+  await page.mouse.move(10, 10);
   await shot(page, "dfd-focus-db01");
+  await page.click('[data-testid="diagram-more-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-png-2x"]', { timeout: 5000 });
+  const focusPngPath = path.join(SHOT_DIR, "evat-dfd-focus-db-01.png");
+  const focusPng = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-2x"]'), focusPngPath);
+  const focusPngInfo = readPng(focusPngPath);
+  record(
+    "diagram-export-focus-filename-white",
+    focusPng.filename === "evat-dfd-focus-db-01.png" && focusPngInfo.pixel(2, 2).every((v) => v === 255),
+    `${focusPng.filename} ${focusPngInfo.width}x${focusPngInfo.height}`,
+  );
+  await clearToasts(page);
   await page.click('[data-testid="focus-clear"]');
   await page.waitForFunction((n) => document.querySelectorAll("[data-node-id]").length === n, level0.nodes.length, { timeout: 15000 });
   await waitDiagramReady(page, { minNodes: level0.nodes.length });
@@ -660,26 +916,48 @@ try {
   const subState = await page.evaluate(() => ({
     crumb: document.querySelector('[data-testid="diagram-breadcrumb"]')?.textContent || "",
     stubs: document.querySelector('[data-testid="boundary-stubs"]')?.textContent || "",
+    pills: Array.from(document.querySelectorAll('[data-testid="boundary-stub-pill"]')).map((el) => ({
+      node: el.getAttribute("data-stub-node"),
+      count: Number(el.getAttribute("data-stub-count")),
+      text: (el.textContent || "").replace(/\s+/g, " ").trim(),
+    })),
     nodes: document.querySelectorAll("[data-node-id]").length,
     edges: document.querySelectorAll("path[data-edge-id]").length,
   }));
   record("diagram-level1-breadcrumb", subState.crumb.includes("Tổng quan") && subState.crumb.includes("CORP.EVAT.LOCAL"), subState.crumb.trim());
-  record("diagram-level1-boundary-stubs", subState.stubs.includes("Cổng biên") && subState.stubs.length > 20, subState.stubs.replace(/\s+/g, " ").slice(0, 140));
+  const stubNodes = subState.pills.map((pill) => pill.node);
+  const stubDeduped = stubNodes.length >= 1 && new Set(stubNodes).size === stubNodes.length;
+  const stubMulti = subState.pills.filter((pill) => pill.count > 1 && pill.text.includes(`×${pill.count}`));
+  record(
+    "diagram-level1-boundary-stubs-deduped",
+    subState.stubs.includes("Cổng biên") && stubDeduped && stubMulti.length >= 1,
+    `pills=${subState.pills.length} unique=${new Set(stubNodes).size} multi=${stubMulti.length} sample=${stubMulti[0]?.text || ""}`,
+  );
   record("diagram-level1-nodes", subState.nodes === corpBlock.cluster_ids.length, `nodes=${subState.nodes}/${corpBlock.cluster_ids.length} edges=${subState.edges}`);
+  await page.mouse.move(10, 10);
   await shot(page, "dfd-level1-corp-breadcrumb");
 
   await page.click('[data-testid="diagram-more-menu"]');
   await page.waitForSelector('[data-testid="diagram-export-svg"]', { timeout: 5000 });
-  const svgPath = path.join(SHOT_DIR, "evat-dfd-corp.svg");
+  const svgPath = path.join(SHOT_DIR, "evat-dfd-chi-tiet-corp-evat-local.svg");
   const svgDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-svg"]'), svgPath);
   const svgText = readFileSync(svgPath, "utf8");
-  record("diagram-export-svg-current-view", svgDownload.size > 1000 && svgText.includes("<svg") && svgText.includes("CORP.EVAT.LOCAL") && !svgText.includes("DB-01"), `${svgDownload.filename} (${svgDownload.size} bytes)`);
+  record(
+    "diagram-export-svg-current-view",
+    svgDownload.filename === "evat-dfd-chi-tiet-corp-evat-local.svg" && svgDownload.size > 1000 && svgText.includes("<svg") && svgText.includes('fill="#ffffff"') && svgText.includes("CORP.EVAT.LOCAL") && !svgText.includes("DB-01"),
+    `${svgDownload.filename} (${svgDownload.size} bytes)`,
+  );
   await page.click('[data-testid="diagram-more-menu"]');
-  await page.waitForSelector('[data-testid="diagram-export-png"]', { timeout: 5000 });
-  const pngPath = path.join(SHOT_DIR, "evat-dfd-corp.png");
-  const pngDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png"]'), pngPath);
-  const pngHead = readFileSync(pngPath).subarray(0, 4).toString("hex");
-  record("diagram-export-png-current-view", pngDownload.size > 1000 && pngHead === "89504e47", `${pngDownload.filename} (${pngDownload.size} bytes)`);
+  await page.waitForSelector('[data-testid="diagram-export-png-2x"]', { timeout: 5000 });
+  const pngPath = path.join(SHOT_DIR, "evat-dfd-chi-tiet-corp-evat-local.png");
+  const pngDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-2x"]'), pngPath);
+  const pngInfo = readPng(pngPath);
+  record(
+    "diagram-export-png-current-view",
+    pngDownload.filename === "evat-dfd-chi-tiet-corp-evat-local.png" && pngDownload.size > 1000 && pngInfo.pixel(2, 2).every((v) => v === 255),
+    `${pngDownload.filename} ${pngInfo.width}x${pngInfo.height} (${pngDownload.size} bytes)`,
+  );
+  await clearToasts(page);
   await page.click('[data-testid="breadcrumb-root"]');
   await page.waitForFunction((n) => document.querySelectorAll("[data-node-id]").length === n, level0.nodes.length, { timeout: 15000 });
   await waitDiagramReady(page, { minNodes: level0.nodes.length });
@@ -697,12 +975,53 @@ try {
   await waitDiagramReady(page, { minNodes: 1 });
   const onPathNodes = await page.locator('[data-node-id][data-on-path="true"]').count();
   const attackNodeCount = await page.locator("[data-node-id]").count();
+  const attackEdgesExpected = demoGraph.edges.filter((edge) => attackPathClusters.has(edge.source) && attackPathClusters.has(edge.target)).length;
   record("diagram-attack-mode", onPathNodes === attackPathClusters.size && attackNodeCount === attackPathClusters.size, `onPathNodes=${onPathNodes} nodes=${attackNodeCount} expected=${attackPathClusters.size}`);
+  await geometryCheck(page, "demo-attack-1440", { minZoom: 0.7, minNodes: attackPathClusters.size, expectNodes: attackPathClusters.size, expectEdges: attackEdgesExpected });
+  const attackDash = await page.evaluate(() => {
+    const el = document.querySelector("path.sim-flow-pulse");
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return { name: cs.animationName, duration: cs.animationDuration, stroke: cs.stroke };
+  });
+  record(
+    "attack-path-animated-dash-slow",
+    Boolean(attackDash && attackDash.name.includes("evat-sim-dash") && parseFloat(attackDash.duration) >= 2),
+    JSON.stringify(attackDash),
+  );
+  await page.mouse.move(10, 10);
   await shot(page, "dfd-attack-path");
+  await page.click('[data-testid="diagram-more-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-png-2x"]', { timeout: 5000 });
+  const attackPngPath = path.join(SHOT_DIR, "evat-dfd-attack-path.png");
+  const attackPng = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-2x"]'), attackPngPath);
+  const attackPngInfo = readPng(attackPngPath);
+  record(
+    "diagram-export-attack-path-png",
+    attackPng.filename === "evat-dfd-attack-path.png" && attackPng.size > 5000 && attackPngInfo.pixel(2, 2).every((v) => v === 255),
+    `${attackPng.filename} ${attackPngInfo.width}x${attackPngInfo.height}`,
+  );
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="export-menu"]', { timeout: 5000 });
+  const attackSvgPath = path.join(SHOT_DIR, "evat-dfd-attack-path.svg");
+  const attackSvg = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-svg"]'), attackSvgPath);
+  const attackSvgText = readFileSync(attackSvgPath, "utf8");
+  record(
+    "diagram-export-attack-path-svg",
+    attackSvg.filename === "evat-dfd-attack-path.svg" && attackSvgText.includes("<svg") && attackSvgText.includes('fill="#ffffff"') && attackSvgText.includes("stroke-dasharray") && attackSvgText.includes("e11d48") && !attackSvgText.includes("animation"),
+    `${attackSvg.filename} (${attackSvg.size} bytes)`,
+  );
+  await clearToasts(page);
   await page.click('[data-testid="diagram-mode-report"]');
   await waitDiagramReady(page, { minNodes: 5 });
   const reportNodes = await page.locator("[data-node-id]").count();
   record("diagram-report-mode", reportNodes > 0 && reportNodes <= demoGraph.nodes.length, `reportNodes=${reportNodes}`);
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="export-menu"]', { timeout: 5000 });
+  const reportSvgPath = path.join(SHOT_DIR, "evat-dfd-level1.svg");
+  const reportSvg = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-svg"]'), reportSvgPath);
+  record("diagram-export-report-level1-filename", reportSvg.filename === "evat-dfd-level1.svg" && reportSvg.size > 1000, `${reportSvg.filename} (${reportSvg.size} bytes)`);
+  await clearToasts(page);
   await page.click('[data-testid="diagram-mode-standard"]');
   await page.waitForFunction((n) => document.querySelectorAll("[data-node-id]").length === n, level0.nodes.length, { timeout: 15000 });
   await waitDiagramReady(page, { minNodes: level0.nodes.length });
@@ -737,12 +1056,24 @@ try {
   await shot(page, "what-if-remediation-plan");
   await page.click('[data-testid="remediation-apply"]');
   await page.waitForSelector('[data-testid="what-if-result"]', { timeout: 20000 });
+  await page.waitForTimeout(450);
   const whatIfBefore = Number(await page.locator('[data-testid="what-if-paths-before"]').innerText());
   const whatIfAfter = Number(await page.locator('[data-testid="what-if-paths-after"]').innerText());
   const whatIfMsg = await page.locator('[data-testid="what-if-message"]').innerText();
   const overlayCount = await page.locator('[data-what-if-eliminated="true"]').count();
   record("remediation-apply-what-if-result", whatIfBefore === 4 && whatIfAfter === 0 && whatIfMsg.includes("triệt tiêu") && overlayCount > 0, `paths ${whatIfBefore} → ${whatIfAfter}; overlay=${overlayCount}; ${whatIfMsg}`);
   record("what-if-dashed-green-eliminated-overlay", overlayCount > 0, `data-what-if-eliminated=${overlayCount}`);
+  const elimDash = await page.evaluate(() => {
+    const el = document.querySelector("path.whatif-eliminated-dash");
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return { name: cs.animationName, duration: cs.animationDuration };
+  });
+  record(
+    "what-if-eliminated-animated-dash-slow",
+    Boolean(elimDash && elimDash.name.includes("evat-elim-dash") && parseFloat(elimDash.duration) >= 2),
+    JSON.stringify(elimDash),
+  );
   await shot(page, "what-if-plan-result");
   const whatIfJsonPath = path.join(SHOT_DIR, "what-if-result.json");
   const whatIfDownload = await downloadByClick(page, () => page.click('[data-testid="what-if-export-json"]'), whatIfJsonPath);
@@ -767,11 +1098,14 @@ try {
   await page.click('[data-testid="what-if-clear-result-banner"]');
   await page.waitForSelector('[data-what-if-eliminated="true"]', { state: "detached", timeout: 5000 });
 
-  note("4. Overview: TCVN card disclaimer + compact export dropdown + Excel download");
+  note("4. Overview: trimmed copy, 1360 layout, TCVN disclaimer, snapshot-to-snapshot retest Excel, exports, sidebar motion");
   await page.click('[data-testid="nav-overview"]');
   await page.waitForSelector('[data-testid="kpi-layer-1"]', { timeout: 15000 });
   await page.waitForSelector('[data-testid="tcvn-card"]', { timeout: 15000 });
+  await page.waitForTimeout(450);
   const overviewText = await page.locator("body").innerText();
+  const overviewMainText = await page.locator("main").innerText();
+  const tcvnCardText = await page.locator('[data-testid="tcvn-card"]').innerText();
   const disclaimer = await page.locator('[data-testid="tcvn-disclaimer"]').innerText();
   const groupCount = await page.locator('[data-testid^="tcvn-group-"]').count();
   const levelCount = await page.locator('[data-testid^="tcvn-level-"]').count();
@@ -782,10 +1116,51 @@ try {
       levelCount === 5 &&
       !/tuân thủ TCVN 11930/i.test(overviewText) &&
       !/Attack Tree/i.test(overviewText) &&
-      !/.docx|python-docx/i.test(overviewText),
+      !/.docx|python-docx/i.test(overviewText) &&
+      !tcvnCardText.includes("Yêu cầu cơ bản về an toàn hệ thống thông tin theo cấp độ") &&
+      !tcvnCardText.includes("Thiết lập, quản trị và vận hành"),
     `disclaimer="${disclaimer.trim()}" groups=${groupCount} levels=${levelCount}`,
   );
+  const copyTrimmed =
+    !overviewMainText.includes("Nhìn toàn cảnh ba lớp rủi ro") &&
+    !overviewMainText.includes("Theo mức độ từ nguồn quét") &&
+    !overviewMainText.includes("Bằng chứng đã thu thập và kết luận") &&
+    !overviewMainText.includes("Mức độ còn lại sau kiểm soát") &&
+    !overviewMainText.includes("Mô phỏng có trọng số tới Crown Jewel") &&
+    !overviewMainText.includes("Quy mô dữ liệu đã nạp và phân bố");
+  record("overview-copy-trimmed", copyTrimmed, "redundant subtitles/captions removed");
+  const container = await page.evaluate(() => {
+    const wrap = document.querySelector('[data-testid="app-main"] > div');
+    if (!wrap) return null;
+    const cs = getComputedStyle(wrap);
+    const rootFont = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return {
+      maxWidth: cs.maxWidth,
+      paddingLeft: parseFloat(cs.paddingLeft),
+      paddingRight: parseFloat(cs.paddingRight),
+      paddingTop: parseFloat(cs.paddingTop),
+      expectedX: rootFont * 1.5,
+      expectedY: rootFont * 1.25,
+      classes: wrap.className,
+    };
+  });
+  record(
+    "layout-container-1360-gap-4",
+    Boolean(
+      container &&
+        container.maxWidth === "1360px" &&
+        container.classes.includes("max-w-[1360px]") &&
+        container.classes.includes("mx-auto") &&
+        container.classes.includes("px-6") &&
+        container.classes.includes("py-5") &&
+        Math.abs(container.paddingLeft - container.expectedX) < 0.1 &&
+        Math.abs(container.paddingRight - container.expectedX) < 0.1 &&
+        Math.abs(container.paddingTop - container.expectedY) < 0.1,
+    ),
+    JSON.stringify(container),
+  );
   await clearToasts(page);
+  await page.mouse.move(10, 10);
   await shot(page, "overview-tcvn");
   let scrollCheck = await page.evaluate(() => {
     const main = document.querySelector('[data-testid="app-main"]');
@@ -820,6 +1195,72 @@ try {
     Boolean(scrollCheck && scrollCheck.scrollTop > 0 && scrollCheck.shiftX === 0 && scrollCheck.shiftY === 0 && Math.round(scrollCheck.width) === 228),
     JSON.stringify(scrollCheck),
   );
+  await page.click('[data-testid="sidebar-project-select"]');
+  await page.waitForSelector('[data-testid="sidebar-project-popover"][data-state="open"]', { timeout: 5000 });
+  const sidebarState = await page.evaluate(() => {
+    const pop = document.querySelector('[data-testid="sidebar-project-popover"]');
+    const indicator = document.querySelector('[data-testid="sidebar-nav-indicator"]');
+    return {
+      options: pop ? pop.querySelectorAll('[role="option"]').length : 0,
+      dots: pop ? pop.querySelectorAll('span.rounded-full').length : 0,
+      hasCheck: Boolean(pop?.querySelector("svg.lucide-check")),
+      selected: pop?.querySelector('[role="option"][aria-selected="true"]')?.textContent?.trim() || "",
+      indicator: Boolean(indicator),
+      indicatorTransform: indicator ? getComputedStyle(indicator).transform : "",
+    };
+  });
+  record(
+    "sidebar-project-popover-motion",
+    sidebarState.options >= 2 && sidebarState.dots >= 2 && sidebarState.hasCheck && sidebarState.selected.includes("EVAT-DEMO") && sidebarState.indicator,
+    JSON.stringify(sidebarState),
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector('[data-testid="sidebar-project-popover"]', { state: "detached", timeout: 5000 });
+  await page.click('[data-testid="theme-toggle"]');
+  await page.waitForTimeout(220);
+  const themeIconClass = await page.evaluate(() => document.querySelector('[data-testid="theme-toggle"] .theme-icon-rotate')?.className || "");
+  await page.click('[data-testid="theme-toggle"]');
+  await page.waitForTimeout(220);
+  record("sidebar-theme-micro-rotation", themeIconClass.includes("theme-icon-rotate"), themeIconClass);
+
+  await page.selectOption('[data-testid="baseline-select"]', baselineSnap.id);
+  const currentOptions = await page.locator('[data-testid="retest-current-select"] option').evaluateAll((opts) => opts.map((opt) => ({ value: opt.value, text: (opt.textContent || "").trim() })));
+  const retestOption = currentOptions.find((opt) => opt.text.startsWith("RETEST"));
+  assert(retestOption, "RETEST snapshot option missing in current select");
+  await page.selectOption('[data-testid="retest-current-select"]', retestOption.value);
+  await page.click('[data-testid="run-retest-diff"]');
+  await page.waitForSelector('[data-testid="retest-diff-result"]', { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid="retest-diff-result"]')?.textContent?.includes("RETEST"), null, { timeout: 15000 });
+  await page.waitForTimeout(450);
+  const snapshotDiffText = (await page.locator('[data-testid="retest-diff-result"]').innerText()).replace(/\s+/g, " ");
+  record(
+    "retest-snapshot-to-snapshot",
+    snapshotDiffText.includes("Baseline QA v2.3") && snapshotDiffText.includes("Đối chiếu:") && snapshotDiffText.includes("(RETEST)") && snapshotDiffText.includes("Vẫn còn"),
+    snapshotDiffText.slice(0, 180),
+  );
+  await page.selectOption('[data-testid="retest-current-select"]', "");
+  await page.click('[data-testid="run-retest-diff"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="retest-diff-result"]')?.textContent?.includes("Trạng thái hiện tại"), null, { timeout: 15000 });
+  await page.waitForTimeout(450);
+  const liveDiff = await page.evaluate(() => ({
+    fixed: Number(document.querySelector('[data-testid="diff-fixed"]')?.textContent || "0"),
+    stillOpen: Number(document.querySelector('[data-testid="diff-still-open"]')?.textContent || "0"),
+    pathsBlocked: Number(document.querySelector('[data-testid="diff-paths-blocked"]')?.textContent || "0"),
+  }));
+  record("retest-live-diff-animated-numbers", liveDiff.stillOpen > 0 && liveDiff.fixed === 0, JSON.stringify(liveDiff));
+  await clearToasts(page);
+  const retestXlsxPath = path.join(SHOT_DIR, "evat-retest-diff.xlsx");
+  const retestXlsx = await downloadByClick(page, () => page.click('[data-testid="retest-export-xlsx"]'), retestXlsxPath);
+  const retestMagic = readFileSync(retestXlsxPath).subarray(0, 2).toString("hex");
+  record(
+    "retest-export-xlsx-ui",
+    retestXlsx.size > 5000 && retestXlsx.filename.endsWith("-retest-diff.xlsx") && retestMagic === "504b",
+    `${retestXlsx.filename} (${retestXlsx.size} bytes)`,
+  );
+  await clearToasts(page);
+  await page.mouse.move(10, 10);
+  await shot(page, "overview-retest-diff");
+
   await page.click('[data-testid="overview-export-menu"]');
   await page.waitForSelector('[data-testid="export-menu"]');
   const xlsxPath = path.join(SHOT_DIR, "evat-report.xlsx");
@@ -836,10 +1277,50 @@ try {
   const drawioPath = path.join(SHOT_DIR, "evat-diagram.drawio");
   const drawioDownload = await downloadByClick(page, () => page.click('[data-testid="overview-export-drawio"]'), drawioPath);
   record("overview-export-drawio", drawioDownload.size > 1000 && readFileSync(drawioPath, "utf8").includes("<mxfile"), `${drawioDownload.filename}`);
+  await page.click('[data-testid="overview-export-menu"]');
+  await page.waitForSelector('[data-testid="export-menu"]');
+  const retestMenuPath = path.join(SHOT_DIR, "evat-retest-diff-menu.xlsx");
+  const retestMenuDownload = await downloadByClick(page, () => page.click('[data-testid="overview-export-retest-diff"]'), retestMenuPath);
+  record(
+    "overview-export-retest-diff-menu",
+    retestMenuDownload.size > 5000 && retestMenuDownload.filename.endsWith("-retest-diff.xlsx") && readFileSync(retestMenuPath).subarray(0, 2).toString("hex") === "504b",
+    `${retestMenuDownload.filename} (${retestMenuDownload.size} bytes)`,
+  );
+  await clearToasts(page);
 
-  note("5. STRIDE matrix: DC layers AD+Mạng, manual S/R cells, evidence badge + drawer");
+  note("5. STRIDE matrix: DC layers AD+Mạng, trimmed copy, segmented tabs, manual S/R cells, evidence badge + drawer");
   await page.click('[data-testid="nav-stride"]');
   await page.waitForSelector('[data-testid="stride-matrix"]', { timeout: 15000 });
+  const strideMainText = await page.locator("main").innerText();
+  const strideTrimmed =
+    !strideMainText.includes("Ma trận STRIDE theo từng thành phần và luồng cắt biên") &&
+    !strideMainText.includes("Từ tín hiệu dữ liệu nạp") &&
+    !strideMainText.includes("Có ghi chú của kỹ sư") &&
+    !strideMainText.includes("Chưa có tín hiệu/ghi chú");
+  record("stride-copy-trimmed", strideTrimmed, "subtitle + 6 tile hints removed");
+  const strideTabsState = await page.evaluate(() => {
+    const tabs = document.querySelector('[data-testid="stride-tabs"]');
+    const indicator = document.querySelector('[data-testid="stride-tabs-indicator"]');
+    return {
+      role: tabs?.getAttribute("role") || "",
+      tabs: tabs ? tabs.querySelectorAll('[role="tab"]').length : 0,
+      indicator: Boolean(indicator),
+      transform: indicator ? getComputedStyle(indicator).transform : "",
+    };
+  });
+  await page.click('[data-testid="stride-tab-unmapped"]');
+  await page.waitForTimeout(220);
+  const strideIndicatorMoved = await page.evaluate(() => {
+    const indicator = document.querySelector('[data-testid="stride-tabs-indicator"]');
+    return indicator ? getComputedStyle(indicator).transform : "";
+  });
+  await page.click('[data-testid="stride-tab-matrix"]');
+  await page.waitForSelector('[data-testid="stride-matrix"]', { timeout: 10000 });
+  record(
+    "stride-segmented-tabs-motion",
+    strideTabsState.role === "tablist" && strideTabsState.tabs === 2 && strideTabsState.indicator && strideTabsState.transform !== strideIndicatorMoved,
+    `${strideTabsState.transform} -> ${strideIndicatorMoved}`,
+  );
   const dcRow = page.locator('[data-testid="stride-matrix"] tbody tr', { hasText: "DC01" }).first();
   const dcText = (await dcRow.innerText()).replace(/\s+/g, " ");
   record("stride-dc-layers-ad-network", dcText.includes("AD") && dcText.includes("Mạng"), dcText.slice(0, 140));
@@ -890,6 +1371,116 @@ try {
   await page.locator('[data-testid="verify-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
   await page.waitForSelector('[data-testid="verify-drawer"]', { state: "detached", timeout: 5000 });
   await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 45, null, { timeout: 5000 });
+  await clearToasts(page);
+
+  await page.click('[data-testid="export-menu-button"]');
+  await page.waitForSelector('[data-testid="export-menu"]');
+  const verifExportPath = path.join(SHOT_DIR, "evat-verif-export.xlsx");
+  const verifExport = await downloadByClick(page, () => page.click('[data-testid="export-xlsx"]'), verifExportPath);
+  record("verifications-export-xlsx", verifExport.size > 5000 && verifExport.filename.endsWith("-findings.xlsx"), `${verifExport.filename} (${verifExport.size} bytes)`);
+  await clearToasts(page);
+  await page.click('[data-testid="export-menu-button"]');
+  await page.waitForSelector('[data-testid="export-menu"]');
+  const verifRetestPath = path.join(SHOT_DIR, "evat-retest-diff-verif.xlsx");
+  const verifRetest = await downloadByClick(page, () => page.click('[data-testid="export-retest-diff"]'), verifRetestPath);
+  record(
+    "verifications-export-retest-diff-menu",
+    verifRetest.size > 5000 && verifRetest.filename.endsWith("-retest-diff.xlsx") && readFileSync(verifRetestPath).subarray(0, 2).toString("hex") === "504b",
+    `${verifRetest.filename} (${verifRetest.size} bytes)`,
+  );
+  await clearToasts(page);
+
+  const roundtripPath = path.join(SHOT_DIR, "evat-verif-roundtrip.xlsx");
+  const roundtripMetaPath = path.join(SHOT_DIR, "evat-verif-roundtrip.json");
+  const roundtripMeta = modifyVerificationWorkbook(verifExportPath, roundtripPath, roundtripMetaPath);
+  await page.click('[data-testid="verifications-more-menu"]');
+  await page.waitForSelector('[data-testid="verifications-import-excel-menu"]', { timeout: 5000 });
+  const [excelChooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.click('[data-testid="verifications-import-excel-menu"]'),
+  ]);
+  await excelChooser.setFiles(roundtripPath);
+  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Đã nhập Excel xác minh")', { timeout: 20000 });
+  const importToast = (await page.locator('[data-testid="evat-toast"]', { hasText: "Đã nhập Excel xác minh" }).last().innerText()).replace(/\s+/g, " ");
+  await page.waitForFunction(
+    (ref) => {
+      const row = document.querySelector(`tr[data-finding-ref="${ref}"]`);
+      return Boolean(row && row.textContent?.includes("Giảm thiểu bằng kiểm soát"));
+    },
+    roundtripMeta.ref_a,
+    { timeout: 15000 },
+  );
+  const importedRowA = (await page.locator(`tr[data-finding-ref="${roundtripMeta.ref_a}"]`).innerText()).replace(/\s+/g, " ");
+  const importedRowB = (await page.locator(`tr[data-finding-ref="${roundtripMeta.ref_b}"]`).innerText()).replace(/\s+/g, " ");
+  record(
+    "verification-excel-roundtrip-ui",
+    importToast.includes("2 dòng cập nhật") &&
+      importedRowA.includes("Giảm thiểu bằng kiểm soát") &&
+      importedRowA.includes("Phân vùng cách ly") &&
+      importedRowB.includes("Đã xác nhận"),
+    `toast="${importToast.slice(0, 120)}" rows=${roundtripMeta.ref_a.slice(0, 8)},${roundtripMeta.ref_b.slice(0, 8)}`,
+  );
+  await clearToasts(page);
+  const invalidWorkbookPath = path.join(SHOT_DIR, "evat-verif-invalid.xlsx");
+  makeInvalidVerificationWorkbook(verifExportPath, invalidWorkbookPath);
+  await page.setInputFiles('[data-testid="verifications-import-excel-input"]', invalidWorkbookPath);
+  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Không nhập được Excel xác minh")', { timeout: 15000 });
+  const invalidToast = (await page.locator('[data-testid="evat-toast"]', { hasText: "Không nhập được Excel xác minh" }).last().innerText()).replace(/\s+/g, " ");
+  record("verification-excel-import-error-422-ui", invalidToast.includes("2 dòng lỗi"), invalidToast.slice(0, 180));
+  const expectedBadIndex = issues.badResponses.findIndex((line) => line.includes("422") && line.includes("/verifications/import-excel"));
+  if (expectedBadIndex >= 0) issues.badResponses.splice(expectedBadIndex, 1);
+  const expectedConsoleIndex = issues.console.findIndex((line) => line.includes("Failed to load resource") && line.includes("422"));
+  if (expectedConsoleIndex >= 0) issues.console.splice(expectedConsoleIndex, 1);
+  await clearToasts(page);
+
+  note("6b. Portable bundle .evat.zip: import from Projects menu, export per-project, delete cleanup");
+  const bundleResp = await fetch(`${BASE}/api/v1/projects/${demoProject.id}/bundle`, { headers: { Authorization: `Bearer ${leadToken}` } });
+  assert(bundleResp.ok, `bundle export API failed: ${bundleResp.status}`);
+  const demoBundlePath = path.join(SHOT_DIR, "evat-demo-bundle.evat.zip");
+  writeFileSync(demoBundlePath, Buffer.from(await bundleResp.arrayBuffer()));
+  await page.click('[data-testid="nav-projects"]');
+  await page.waitForSelector('[data-testid="project-list"]', { timeout: 15000 });
+  await page.click('[data-testid="projects-more-menu"]');
+  await page.waitForSelector('[data-testid="bundle-import-menu-item"]', { timeout: 5000 });
+  const [bundleChooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.click('[data-testid="bundle-import-menu-item"]'),
+  ]);
+  await bundleChooser.setFiles(demoBundlePath);
+  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Đã nhập bundle")', { timeout: 30000 });
+  const bundleToast = (await page.locator('[data-testid="evat-toast"]', { hasText: "Đã nhập bundle" }).last().innerText()).replace(/\s+/g, " ");
+  const importedProjects = (await api(leadToken, "/projects")).projects;
+  const importedProject = importedProjects.find((p) => p.id !== demoProject.id && p.name === "Demo EVAT" && p.status === "DRAFT" && p.code.startsWith("EVAT-DEMO"));
+  assert(importedProject, "imported bundle project missing");
+  importedBundleProjectId = importedProject.id;
+  await page.waitForSelector(`[data-testid="project-card"]:has-text("${importedProject.code}")`, { timeout: 10000 });
+  record(
+    "bundle-import-ui-new-draft",
+    importedProject.code !== "EVAT-DEMO" && importedProject.finding_count === 45 && bundleToast.includes(importedProject.code),
+    `${importedProject.code} findings=${importedProject.finding_count} toast="${bundleToast.slice(0, 120)}"`,
+  );
+  await page.click(`[data-testid="project-menu-${importedProject.code}"]`);
+  await page.waitForSelector(`[data-testid="project-export-bundle-${importedProject.code}"]`, { timeout: 5000 });
+  const bundleOutPath = path.join(SHOT_DIR, "evat-demo-imported-bundle.evat.zip");
+  const bundleOut = await downloadByClick(page, () => page.click(`[data-testid="project-export-bundle-${importedProject.code}"]`), bundleOutPath);
+  const bundleOutMagic = readFileSync(bundleOutPath).subarray(0, 2).toString("hex");
+  record(
+    "bundle-export-project-menu",
+    bundleOut.size > 2000 && bundleOut.filename === `evat-${importedProject.code}-bundle.evat.zip` && bundleOutMagic === "504b",
+    `${bundleOut.filename} (${bundleOut.size} bytes)`,
+  );
+  await page.click('[data-testid="sidebar-project-select"]');
+  await page.waitForSelector('[data-testid="sidebar-project-popover"][data-state="open"]', { timeout: 5000 });
+  const sidebarPopoverText = (await page.locator('[data-testid="sidebar-project-popover"]').innerText()).replace(/\s+/g, " ");
+  record("sidebar-popover-lists-imported", sidebarPopoverText.includes(importedProject.code), sidebarPopoverText.slice(0, 160));
+  await page.keyboard.press("Escape");
+  await page.waitForSelector('[data-testid="sidebar-project-popover"]', { state: "detached", timeout: 5000 });
+  const importedDelete = await api(leadToken, `/projects/${importedProject.id}`, { method: "DELETE" });
+  importedBundleProjectId = null;
+  const importedRemaining = Object.values(importedDelete.remaining_rows || {}).reduce((sum, value) => sum + Number(value), 0);
+  record("bundle-imported-delete-clean", importedRemaining === 0, JSON.stringify(importedDelete.remaining_rows));
+  await clearToasts(page);
 
   note("7. Admin: health 10/10, knowledge override upload/reset, 403 project access");
   await logout(page);
@@ -932,12 +1523,13 @@ try {
       findingsBeforeAccordion: Boolean(findings && accordion && (findings.compareDocumentPosition(accordion) & Node.DOCUMENT_POSITION_FOLLOWING)),
       panelInitiallyHidden: !panel,
       noInternalTerms: !/MANUAL OVERRIDE|re-ingest/i.test(text),
+      noRedundantHint: !text.includes("Chưa có xác minh — cần thu thập bằng chứng thực tế.") && !text.includes("Có gợi ý bằng chứng cần thu thập"),
       text: text.slice(0, 180),
     };
   });
   record(
     "node-drawer-findings-before-override",
-    drawerLayout.findingsBeforeAccordion && drawerLayout.panelInitiallyHidden && drawerLayout.noInternalTerms,
+    drawerLayout.findingsBeforeAccordion && drawerLayout.panelInitiallyHidden && drawerLayout.noInternalTerms && drawerLayout.noRedundantHint,
     JSON.stringify(drawerLayout),
   );
   await clearToasts(page);
@@ -1114,6 +1706,14 @@ try {
     try {
       const token = await tokenOf(page);
       if (token) await api(token, `/projects/${tempProjectId}`, { method: "DELETE" });
+    } catch {
+      // ignore cleanup error
+    }
+  }
+  if (importedBundleProjectId) {
+    try {
+      const token = await tokenOf(page);
+      if (token) await api(token, `/projects/${importedBundleProjectId}`, { method: "DELETE" });
     } catch {
       // ignore cleanup error
     }

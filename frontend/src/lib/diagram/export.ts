@@ -4,7 +4,7 @@ const EXPORT_PADDING = 28;
 
 const SVG_EXPORT_STYLE = `
 svg {
-  --canvas: #f7f8fa;
+  --canvas: #ffffff;
   --surface: #ffffff;
   --text-primary: #1f2937;
   --text-muted: #6b7280;
@@ -53,8 +53,9 @@ export function exportDimensions(layout: DiagramLayout): ExportDimensions {
   return { width, height, viewBox: `${minX} ${minY} ${width} ${height}` };
 }
 
-export function buildExportSvgString(svg: SVGSVGElement, layout: DiagramLayout): string {
+export function buildExportSvgString(svg: SVGSVGElement, layout: DiagramLayout, options: { background?: string } = {}): string {
   const dims = exportDimensions(layout);
+  const background = options.background ?? "#ffffff";
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.removeAttribute("data-testid");
   clone.removeAttribute("style");
@@ -72,7 +73,7 @@ export function buildExportSvgString(svg: SVGSVGElement, layout: DiagramLayout):
   bg.setAttribute("y", String(layout.bounds.minY - EXPORT_PADDING));
   bg.setAttribute("width", String(dims.width));
   bg.setAttribute("height", String(dims.height));
-  bg.setAttribute("fill", "#f7f8fa");
+  bg.setAttribute("fill", background);
   const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
   style.textContent = SVG_EXPORT_STYLE;
   const defs = clone.querySelector("defs");
@@ -97,15 +98,21 @@ export function downloadBlob(filename: string, blob: Blob): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export function downloadSvgReport(svg: SVGSVGElement, layout: DiagramLayout, filename: string): void {
-  const content = buildExportSvgString(svg, layout);
+export function downloadSvgReport(svg: SVGSVGElement, layout: DiagramLayout, filename: string, options: { background?: string } = {}): void {
+  const content = buildExportSvgString(svg, layout, options);
   downloadBlob(filename, new Blob([content], { type: "image/svg+xml;charset=utf-8" }));
 }
 
-export async function downloadPngReport(svg: SVGSVGElement, layout: DiagramLayout, filename: string): Promise<void> {
+export async function downloadPngReport(
+  svg: SVGSVGElement,
+  layout: DiagramLayout,
+  filename: string,
+  options: { scale?: number; background?: string } = {},
+): Promise<void> {
   const dims = exportDimensions(layout);
-  const content = buildExportSvgString(svg, layout);
-  const scale = Math.min(2, Math.max(1, 2400 / Math.max(dims.width, 1)));
+  const background = options.background ?? "#ffffff";
+  const content = buildExportSvgString(svg, layout, { background });
+  const scale = options.scale ?? 2;
   const image = new Image();
   const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`;
   await new Promise<void>((resolve, reject) => {
@@ -118,7 +125,7 @@ export async function downloadPngReport(svg: SVGSVGElement, layout: DiagramLayou
   canvas.height = Math.max(1, Math.round(dims.height * scale));
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Trình duyệt không hỗ trợ canvas 2D.");
-  ctx.fillStyle = "#f7f8fa";
+  ctx.fillStyle = background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob((result) => resolve(result), "image/png"));

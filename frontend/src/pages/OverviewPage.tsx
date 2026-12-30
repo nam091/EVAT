@@ -26,6 +26,7 @@ import { KpiLayers } from "../components/KpiLayers";
 import { TcvnCard } from "../features/tcvn";
 import { ExportMenu } from "../features/export";
 import {
+  AnimatedNumber,
   Badge,
   Button,
   Card,
@@ -129,9 +130,6 @@ function SnapshotModal({
             <option value="BASELINE">BASELINE — mốc so sánh ban đầu</option>
             <option value="RETEST">RETEST — mốc kiểm tra lại</option>
           </Select>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-            Snapshot ghi lại toàn bộ phát hiện (kèm mức tồn dư, trạng thái xác minh) và danh sách đường tấn công hiện tại. Chọn BASELINE trước khi vá để so sánh sau retest.
-          </p>
         </div>
       </form>
     </Modal>
@@ -209,11 +207,12 @@ export function OverviewPage({ project }: { project: Project }) {
   const [error, setError] = useState<string | null>(null);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [baselineId, setBaselineId] = useState("");
+  const [currentId, setCurrentId] = useState("");
   const [diff, setDiff] = useState<RetestDiff | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [diffTab, setDiffTab] = useState("findings");
-  const [exporting, setExporting] = useState<"json" | "xlsx" | "drawio" | null>(null);
+  const [exporting, setExporting] = useState<"json" | "xlsx" | "drawio" | "retest" | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -227,6 +226,7 @@ export function OverviewPage({ project }: { project: Project }) {
         const latestBaseline = snapRes.snapshots.find((s) => s.kind === "BASELINE");
         return latestBaseline?.id ?? snapRes.snapshots[0]?.id ?? "";
       });
+      setCurrentId((prev) => (prev && snapRes.snapshots.some((s) => s.id === prev) ? prev : ""));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -243,7 +243,7 @@ export function OverviewPage({ project }: { project: Project }) {
     setDiffLoading(true);
     setDiffError(null);
     try {
-      const res = await api.overview.retestDiff(project.id, baselineId);
+      const res = await api.overview.retestDiff(project.id, baselineId, currentId || undefined);
       setDiff(res);
     } catch (err) {
       setDiffError(errorMessage(err));
@@ -253,12 +253,21 @@ export function OverviewPage({ project }: { project: Project }) {
     }
   };
 
-  const exportFile = async (kind: "json" | "xlsx" | "drawio") => {
+  const exportFile = async (kind: "json" | "xlsx" | "drawio" | "retest") => {
+    if (kind === "retest" && !baselineId) {
+      toast.error("Chưa có snapshot baseline", "Tạo snapshot BASELINE trước khi xuất Excel đối chiếu Retest.");
+      return;
+    }
     setExporting(kind);
     try {
       if (kind === "json") await api.overview.exportFindingsJson(project.id, `evat-${project.code}-findings.json`);
       else if (kind === "xlsx") await api.overview.exportFindingsXlsx(project.id, `evat-${project.code}-findings.xlsx`);
-      else await api.overview.exportDrawio(project.id, `evat-${project.code}-diagram.drawio`);
+      else if (kind === "retest") {
+        const filename = `evat-${project.code}-retest-diff.xlsx`;
+        await api.overview.exportRetestDiffXlsx(project.id, filename, baselineId, currentId || undefined);
+        toast.success("Đã xuất Excel đối chiếu Retest", filename);
+        return;
+      } else await api.overview.exportDrawio(project.id, `evat-${project.code}-diagram.drawio`);
       toast.success("Đã xuất tệp", `evat-${project.code}-${kind === "drawio" ? "diagram.drawio" : `findings.${kind}`}`);
     } catch (err) {
       toast.error("Không xuất được tệp", errorMessage(err));
@@ -295,11 +304,22 @@ export function OverviewPage({ project }: { project: Project }) {
       onClick: () => void exportFile("drawio"),
       disabled: exporting !== null,
     },
+    {
+      key: "retest",
+      label: "Excel đối chiếu Retest",
+      hint: "retest-diff.xlsx",
+      icon: <FileSpreadsheet className="h-3.5 w-3.5" />,
+      testId: "overview-export-retest-diff",
+      onClick: () => void exportFile("retest"),
+      disabled: exporting !== null || snapshots.length === 0 || !baselineId,
+      dividerBefore: true,
+    },
   ];
 
   const onSnapshotCreated = (snapshot: Snapshot) => {
     setSnapshots((prev) => [snapshot, ...prev]);
     setBaselineId(snapshot.id);
+    setCurrentId("");
     setDiff(null);
     void load();
   };
@@ -308,7 +328,6 @@ export function OverviewPage({ project }: { project: Project }) {
     <div>
       <PageHeader
         title="Tổng quan &amp; Retest"
-        subtitle="Nhìn toàn cảnh ba lớp rủi ro, đường tấn công tới Crown Jewel và so sánh trước/sau xác minh bằng snapshot."
         meta={
           <span className="text-[11px] text-muted">
             Dự án: <strong className="text-ink">{project.name}</strong> · {project.code} · Crown Jewel: {(project.crown_jewel_roles ?? ["Database"]).join(", ")}
@@ -341,16 +360,15 @@ export function OverviewPage({ project }: { project: Project }) {
       ) : loading && !kpi ? (
         <LoadingBlock label="Đang tổng hợp KPI và đường tấn công…" />
       ) : kpi ? (
-        <div className="space-y-5">
+        <div className="space-y-4">
           <KpiLayers summary={kpi.summary} />
 
           {kpi.tcvn ? <TcvnCard tcvn={kpi.tcvn} /> : null}
 
           <div className="grid gap-4 xl:grid-cols-2">
-            <Card>
+            <Card className="flex h-full flex-col">
               <CardHeader
                 title="Đường tấn công &amp; điểm nghẽn"
-                subtitle="Mô phỏng có trọng số tới Crown Jewel theo trạng thái xác minh hiện tại"
                 actions={
                   kpi.attack.topology_status === "INSUFFICIENT_TOPOLOGY" ? (
                     <Badge tone="medium">Chưa đủ dữ liệu topology</Badge>
@@ -362,7 +380,7 @@ export function OverviewPage({ project }: { project: Project }) {
                   )
                 }
               />
-              <CardBody className="space-y-4">
+              <CardBody className="flex-1 space-y-4">
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Crown Jewel</p>
@@ -456,10 +474,10 @@ export function OverviewPage({ project }: { project: Project }) {
               </CardBody>
             </Card>
 
-            <div className="space-y-4">
-              <Card>
-                <CardHeader title="Đồ thị hợp nhất" subtitle="Quy mô dữ liệu đã nạp và phân bố theo lớp" />
-                <CardBody>
+            <div className="flex h-full flex-col gap-4">
+              <Card className="flex h-full flex-col">
+                <CardHeader title="Đồ thị hợp nhất" />
+                <CardBody className="flex-1">
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {[
                       { label: "Khối", value: kpi.graph.clusters },
@@ -494,7 +512,7 @@ export function OverviewPage({ project }: { project: Project }) {
                 </CardBody>
               </Card>
 
-              <Card>
+              <Card className="flex h-full flex-col">
                 <CardHeader
                   title="Snapshot đã lưu"
                   subtitle={`${snapshots.length} snapshot · mới nhất trước`}
@@ -506,7 +524,7 @@ export function OverviewPage({ project }: { project: Project }) {
                     ) : null
                   }
                 />
-                <CardBody>
+                <CardBody className="flex-1">
                   {snapshots.length === 0 ? (
                     <EmptyState
                       icon={<Camera className="h-5 w-5" />}
@@ -541,18 +559,19 @@ export function OverviewPage({ project }: { project: Project }) {
             </div>
           </div>
 
-          <Card>
+          <Card className="flex flex-col">
             <CardHeader
               title="Retest &amp; so sánh sau xác minh"
-              subtitle="So sánh snapshot baseline với trạng thái hiện tại để xác nhận hiệu quả khắc phục"
               actions={
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     aria-label="Chọn snapshot baseline"
-                    className="w-[270px]"
+                    className="w-[230px]"
                     value={baselineId}
                     onChange={(e) => {
-                      setBaselineId(e.target.value);
+                      const next = e.target.value;
+                      setBaselineId(next);
+                      if (currentId === next) setCurrentId("");
                       setDiff(null);
                       setDiffError(null);
                     }}
@@ -566,6 +585,27 @@ export function OverviewPage({ project }: { project: Project }) {
                       </option>
                     ))}
                   </Select>
+                  <Select
+                    aria-label="Chọn mốc đối chiếu"
+                    className="w-[200px]"
+                    value={currentId}
+                    onChange={(e) => {
+                      setCurrentId(e.target.value);
+                      setDiff(null);
+                      setDiffError(null);
+                    }}
+                    disabled={snapshots.length === 0}
+                    data-testid="retest-current-select"
+                  >
+                    <option value="">Trạng thái hiện tại</option>
+                    {snapshots
+                      .filter((snap) => snap.id !== baselineId)
+                      .map((snap) => (
+                        <option key={snap.id} value={snap.id}>
+                          {snap.kind} · {snap.label} · {formatShortDateTime(snap.created_at)}
+                        </option>
+                      ))}
+                  </Select>
                   <Button
                     variant="primary"
                     size="sm"
@@ -576,6 +616,17 @@ export function OverviewPage({ project }: { project: Project }) {
                     data-testid="run-retest-diff"
                   >
                     So sánh
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<FileSpreadsheet className="h-3.5 w-3.5" />}
+                    loading={exporting === "retest"}
+                    disabled={!baselineId || exporting !== null}
+                    onClick={() => void exportFile("retest")}
+                    data-testid="retest-export-xlsx"
+                  >
+                    Xuất Excel
                   </Button>
                 </div>
               }
@@ -603,8 +654,9 @@ export function OverviewPage({ project }: { project: Project }) {
                       Baseline: <strong className="text-ink">{diff.baseline.label}</strong> ({diff.baseline.kind}) · {formatDateTime(diff.baseline.created_at)}
                     </span>
                     <span>
-                      Hiện tại: <strong className="text-ink">{diff.current.summary.findings}</strong> phát hiện · <strong className="text-ink">{diff.current.summary.paths}</strong> đường tấn công ·{" "}
-                      <strong className="text-danger">{diff.current.summary.critical_high}</strong> Cao/Nghiêm trọng
+                      Đối chiếu: <strong className="text-ink">{diff.current.label ?? "Trạng thái hiện tại"}</strong>
+                      {diff.current.kind && diff.current.kind !== "LIVE" ? ` (${diff.current.kind})` : ""} · <strong className="text-ink">{diff.current.summary.findings}</strong> phát hiện ·{" "}
+                      <strong className="text-ink">{diff.current.summary.paths}</strong> đường tấn công · <strong className="text-danger">{diff.current.summary.critical_high}</strong> Cao/Nghiêm trọng
                     </span>
                   </div>
 
@@ -614,7 +666,7 @@ export function OverviewPage({ project }: { project: Project }) {
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
                         Đã khắc phục
                       </p>
-                      <p className="mt-0.5 text-[22px] font-semibold tabular-nums text-ink" data-testid="diff-fixed">{diff.summary.fixed}</p>
+                      <AnimatedNumber value={diff.summary.fixed} className="mt-0.5 block text-[22px] font-semibold text-ink" testId="diff-fixed" />
                       <p className="text-[10px] text-muted">phát hiện không còn hiệu lực so với baseline</p>
                     </div>
                     <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2.5">
@@ -622,7 +674,7 @@ export function OverviewPage({ project }: { project: Project }) {
                         <ShieldAlert className="h-3.5 w-3.5" aria-hidden />
                         Vẫn còn
                       </p>
-                      <p className="mt-0.5 text-[22px] font-semibold tabular-nums text-ink" data-testid="diff-still-open">{diff.summary.still_open}</p>
+                      <AnimatedNumber value={diff.summary.still_open} className="mt-0.5 block text-[22px] font-semibold text-ink" testId="diff-still-open" />
                       <p className="text-[10px] text-muted">phát hiện còn tồn tại (có thể đã đổi tồn dư)</p>
                     </div>
                     <div className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2.5">
@@ -630,7 +682,7 @@ export function OverviewPage({ project }: { project: Project }) {
                         <TrendingDown className="h-3.5 w-3.5" aria-hidden />
                         Mới phát sinh
                       </p>
-                      <p className="mt-0.5 text-[22px] font-semibold tabular-nums text-ink" data-testid="diff-new">{diff.summary.new}</p>
+                      <AnimatedNumber value={diff.summary.new} className="mt-0.5 block text-[22px] font-semibold text-ink" testId="diff-new" />
                       <p className="text-[10px] text-muted">phát hiện chưa từng có trong baseline</p>
                     </div>
                     <div className="rounded-lg border border-primary/30 bg-primary/5 px-3 py-2.5">
@@ -638,7 +690,7 @@ export function OverviewPage({ project }: { project: Project }) {
                         <Activity className="h-3.5 w-3.5" aria-hidden />
                         Đường tấn công bị chặn
                       </p>
-                      <p className="mt-0.5 text-[22px] font-semibold tabular-nums text-ink" data-testid="diff-paths-blocked">{diff.summary.paths_blocked}</p>
+                      <AnimatedNumber value={diff.summary.paths_blocked} className="mt-0.5 block text-[22px] font-semibold text-ink" testId="diff-paths-blocked" />
                       <p className="text-[10px] text-muted">
                         còn sống {diff.summary.paths_still_open} · mới {diff.summary.paths_new}
                       </p>

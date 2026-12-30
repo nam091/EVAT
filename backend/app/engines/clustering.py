@@ -665,7 +665,7 @@ def build_subdiagram(
                     "attributes": edge.get("attributes") or {},
                 }
             )
-    boundary_stub_map: dict[tuple[str, str, str], dict[str, Any]] = {}
+    boundary_stub_map: dict[tuple[str], dict[str, Any]] = {}
     all_node_by_key = {str(n["node_key"]): n for n in nodes}
     for edge in edges:
         if str(edge.get("status", "ACTIVE")).upper() == "DISMISSED":
@@ -678,7 +678,7 @@ def build_subdiagram(
         outside = all_node_by_key.get(outside_key) or {}
         direction = "outbound" if src_in else "inbound"
         label = str(edge.get("label") or edge.get("kind") or "FLOW")
-        stub_key = (outside_key, direction, label)
+        stub_key = (outside_key,)
         item = boundary_stub_map.get(stub_key)
         if item is None:
             boundary_stub_map[stub_key] = {
@@ -686,11 +686,19 @@ def build_subdiagram(
                 "label": short_name(str(outside.get("name") or outside_key), 30),
                 "trust_boundary": str(outside.get("trust_boundary") or ""),
                 "direction": direction,
+                "directions": [direction],
                 "edge_label": label,
                 "edge_kind": str(edge.get("kind") or "FLOW"),
+                "edge_labels": [label],
                 "count": 1,
             }
         else:
             item["count"] += 1
+            if direction not in item["directions"]:
+                item["directions"].append(direction)
+            if len(item["directions"]) > 1:
+                item["direction"] = "both"
+            if label not in item["edge_labels"]:
+                item["edge_labels"].append(label)
     boundary_stubs = sorted(boundary_stub_map.values(), key=lambda item: (item["direction"], item["trust_boundary"], item["label"]))
     return {"cluster": cluster, "nodes": member_nodes, "edges": internal_edges, "boundary_stubs": boundary_stubs}
