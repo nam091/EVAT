@@ -13,6 +13,7 @@ from app.engines.clustering import (
     lint_diagram,
     short_name,
 )
+from app.engines.dfd_overview import build_level0_overview
 from app.models import Finding, FindingVerification, GraphEdge, GraphNode, Project
 
 ALL_LAYERS = ("NETWORK", "APP_K8S", "AD")
@@ -170,6 +171,7 @@ def analyze_project(
     paths = cluster_level_paths(raw_sim["paths"], node_to_cluster, cluster_by_id, skip_node_keys=hidden_zone_keys)
     choke_clusters = cluster_choke_points(raw_sim, node_to_cluster, cluster_by_id, skip_node_keys=hidden_zone_keys)
     lint = lint_diagram(display_clusters, display_edges)
+    level0 = build_level0_overview(clusters=display_clusters, edges=display_edges, paths=paths)
 
     layer_counts = {"network": 0, "app_k8s": 0, "ad": 0}
     for node in nodes:
@@ -209,6 +211,7 @@ def analyze_project(
         "paths": paths,
         "choke_points": choke_clusters,
         "lint": lint,
+        "level0": level0,
         "layer_counts": layer_counts,
         "crown_roles": crown_roles,
     }
@@ -231,6 +234,8 @@ def build_graph_payload(session: Session, project: Project, *, layers: set[str] 
         "boundaries": analysis["boundaries"],
         "lint": analysis["lint"],
         "layers": analysis["layer_counts"],
+        "level0": analysis["level0"],
+        "topology_status": raw_sim["summary"].get("topology_status", "OK"),
         "attack_paths": {
             "paths": analysis["paths"],
             "choke_points": analysis["choke_points"],
@@ -245,6 +250,9 @@ def build_graph_payload(session: Session, project: Project, *, layers: set[str] 
             "outliers": sum(1 for c in analysis["clusters"] if c.get("outlier")),
             "crown_jewels": sum(1 for c in analysis["clusters"] if c.get("is_crown_jewel")),
             "attack_paths": len(analysis["paths"]),
+            "level0_blocks": analysis["level0"]["stats"]["blocks"],
+            "complex_blocks": analysis["level0"]["stats"]["complex_blocks"],
+            "topology_status": raw_sim["summary"].get("topology_status", "OK"),
         },
     }
 
@@ -269,6 +277,7 @@ def build_subdiagram_payload(session: Session, project: Project, cluster_id: str
         "cluster": sub["cluster"],
         "nodes": sub["nodes"],
         "edges": sub["edges"],
+        "boundary_stubs": sub.get("boundary_stubs", []),
         "attack_paths": {
             "paths": analysis["paths"],
             "choke_points": analysis["choke_points"],

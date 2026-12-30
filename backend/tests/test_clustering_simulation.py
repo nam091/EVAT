@@ -269,22 +269,9 @@ def test_verification_api_matrix_feedback_and_audit(client):
     # Reset db finding to FALSE_POSITIVE so later feedback checks start clean.
     assert client.patch(f"/api/v1/projects/{pid}/verifications/{verification_id}", headers=lead, json={"status": "FALSE_POSITIVE", "compensating_control_type": None, "evidence_note": "Bản ghi kiểm thử."}).status_code == 200
 
-    # Feedback loop: FALSE_POSITIVE on Log4Shell alone is not enough while the TLS finding keeps web-01 exploitable.
+    # Feedback loop: under v2.2 exploitable-pivot rules, the MEDIUM TLS 1.0 finding on web-01 is not a pivot.
+    # Mitigating TLS alone therefore leaves Log4Shell (CRITICAL) exploitable and eliminates no path.
     before = client.get(f"/api/v1/projects/{pid}/graph", headers=lead).json()["attack_paths"]["summary"]["total_paths"]
-    fp = client.post(
-        f"/api/v1/projects/{pid}/verifications",
-        headers=lead,
-        json={"finding_ref_id": web_crit["finding_ref_id"], "status": "FALSE_POSITIVE", "evidence_note": "Kiểm chứng phiên bản log4j đã được nâng cấp trên web-01."},
-    )
-    assert fp.status_code == 200, fp.text
-    feedback = fp.json()["feedback"]
-    assert feedback["paths_before"] == before
-    assert feedback["paths_after"] == before
-    assert feedback["eliminated_count"] == 0
-    assert feedback["bypass_detected"] is True
-    assert "còn" in feedback["message"]
-
-    # Mitigating the TLS finding with strong isolation drops it to INFO -> web-01 no longer exploitable, paths through it die.
     tls = client.post(
         f"/api/v1/projects/{pid}/verifications",
         headers=lead,
@@ -293,23 +280,35 @@ def test_verification_api_matrix_feedback_and_audit(client):
     assert tls.status_code == 200, tls.text
     assert tls.json()["verification"]["residual_severity"] == "INFO"
     assert tls.json()["verification"]["effective_exposure"] == "ISOLATED"
-    feedback2 = tls.json()["feedback"]
-    assert feedback2["paths_before"] == before
-    assert feedback2["paths_after"] < before
-    assert feedback2["eliminated_count"] > 0
-    assert feedback2["bypass_detected"] is True
-    after_tls = client.get(f"/api/v1/projects/{pid}/graph", headers=lead).json()["attack_paths"]["paths"]
-    assert not any("web-01" in p["display_narrative"].lower() for p in after_tls)
-    assert any("public-gateway" in p["display_narrative"] for p in after_tls)
+    feedback_tls = tls.json()["feedback"]
+    assert feedback_tls["paths_before"] == before
+    assert feedback_tls["paths_after"] == before
+    assert feedback_tls["eliminated_count"] == 0
 
-    # Delete TLS verification -> web-01 exploitable again, paths restored in feedback.
-    deleted = client.delete(f"/api/v1/projects/{pid}/verifications/{tls.json()['verification']['id']}", headers=lead)
+    # FALSE_POSITIVE on Log4Shell removes the only pivot exploit on web-01 -> its 3 paths die; K8s path survives.
+    fp = client.post(
+        f"/api/v1/projects/{pid}/verifications",
+        headers=lead,
+        json={"finding_ref_id": web_crit["finding_ref_id"], "status": "FALSE_POSITIVE", "evidence_note": "Kiểm chứng phiên bản log4j đã được nâng cấp trên web-01."},
+    )
+    assert fp.status_code == 200, fp.text
+    feedback = fp.json()["feedback"]
+    assert feedback["paths_before"] == before
+    assert feedback["paths_after"] == before - 3
+    assert feedback["eliminated_count"] == 3
+    assert feedback["bypass_detected"] is True
+    assert "còn" in feedback["message"]
+    after_fp = client.get(f"/api/v1/projects/{pid}/graph", headers=lead).json()["attack_paths"]["paths"]
+    assert not any("web-01" in p["display_narrative"].lower() for p in after_fp)
+    assert any("public-gateway" in p["display_narrative"] for p in after_fp)
+
+    # Delete Log4Shell false positive -> web-01 pivot restored and eliminated paths come back.
+    deleted = client.delete(f"/api/v1/projects/{pid}/verifications/{fp.json()['verification']['id']}", headers=lead)
     assert deleted.status_code == 200
     assert deleted.json()["feedback"]["paths_after"] == before
     assert deleted.json()["feedback"]["new_path_hashes"]
-
-    # Delete Log4Shell false positive as well so only the DB verification remains.
-    assert client.delete(f"/api/v1/projects/{pid}/verifications/{fp.json()['verification']['id']}", headers=lead).status_code == 200
+    # Delete TLS verification too so only the DB verification remains.
+    assert client.delete(f"/api/v1/projects/{pid}/verifications/{tls.json()['verification']['id']}", headers=lead).status_code == 200
 
     # Summary 3 layers
     summary = client.get(f"/api/v1/projects/{pid}/verifications/summary", headers=lead).json()["summary"]

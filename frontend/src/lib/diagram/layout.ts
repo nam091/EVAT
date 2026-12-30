@@ -22,9 +22,11 @@ export const FRAME_HEADER = 44;
 export const FRAME_GAP = 48;
 export const BAND_GAP = 44;
 export const STEM = 16;
-export const OBSTACLE_MARGIN = 5;
+export const OBSTACLE_MARGIN = 15.5;
 export const LABEL_HEIGHT = 20;
 export const LABEL_FONT = 10.5;
+export const LABEL_MAX_DISPLACEMENT = 360;
+const FRAMELESS_GAP = 28;
 
 const TARGET_CANVAS_W = 1400;
 const TARGET_CANVAS_H = 900;
@@ -79,6 +81,8 @@ export interface LayoutInput {
   boundaries?: Boundary[];
   subdiagram?: boolean;
   frameTitle?: string;
+  frameless?: boolean;
+  signal?: AbortSignal;
 }
 
 const SEVERITY_ORDER: Record<string, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4, NONE: 5 };
@@ -91,7 +95,12 @@ export function measureNodeBox(node: GraphNode): { width: number; height: number
   const label = nodeDisplayLabel(node);
   const nameWidth = measureTextWidth(label, NODE_FONT, true);
   const clusterReserve = node.is_cluster ? 30 : 0;
-  const needed = 33 + nameWidth + 12 + clusterReserve;
+  const metaRaw = node.is_complex
+    ? `${node.member_count} thành phần · ${node.attack_path_count ?? 0} đường tấn công`
+    : `${node.finding_count} phát hiện`;
+  const metaWidth = measureTextWidth(metaRaw, NODE_META_FONT, false);
+  const iconReserve = (node.is_crown_jewel ? 16 : 0) + (node.outlier ? 16 : 0);
+  const needed = Math.max(33 + nameWidth + 12 + clusterReserve, 43 + metaWidth + 12 + iconReserve);
   const width = clampNumber(Math.ceil(needed), NODE_MIN_W, NODE_MAX_W);
   return { width, height: NODE_H };
 }
@@ -135,18 +144,29 @@ function headerMinWidth(title: string, count: number, isSubdiagram: boolean): nu
   return Math.ceil(titleWidth + badgeWidth + 40);
 }
 
-function planFrame(key: string, title: string, nodes: GraphNode[], order: number, isSubdiagram: boolean): FramePlan {
+function planFrame(
+  key: string,
+  title: string,
+  nodes: GraphNode[],
+  order: number,
+  isSubdiagram: boolean,
+  frameless = false,
+): FramePlan {
   const boxes = nodes.map((node) => measureNodeBox(node));
   const colW = Math.max(...boxes.map((box) => box.width), NODE_MIN_W);
   const count = nodes.length;
-  const minHeaderWidth = headerMinWidth(title, count, isSubdiagram);
+  const pad = frameless ? 0 : FRAME_PAD;
+  const headerH = frameless ? 0 : FRAME_HEADER;
+  const colGap = frameless ? FRAMELESS_GAP : COL_GAP;
+  const rowGap = frameless ? FRAMELESS_GAP : ROW_GAP;
+  const minHeaderWidth = frameless ? 0 : headerMinWidth(title, count, isSubdiagram);
   let bestCols = 1;
   let bestScore = Number.POSITIVE_INFINITY;
   const maxCols = Math.min(4, Math.max(1, count));
   for (let cols = 1; cols <= maxCols; cols += 1) {
     const rows = Math.ceil(count / cols);
-    const width = 2 * FRAME_PAD + cols * colW + (cols - 1) * COL_GAP;
-    const height = FRAME_HEADER + rows * NODE_H + (rows - 1) * ROW_GAP + FRAME_PAD;
+    const width = 2 * pad + cols * colW + (cols - 1) * colGap;
+    const height = headerH + rows * NODE_H + (rows - 1) * rowGap + pad;
     const aspect = width / height;
     const score = Math.abs(Math.log(aspect / FRAME_TARGET_ASPECT));
     if (score < bestScore - 1e-9) {
@@ -154,65 +174,166 @@ function planFrame(key: string, title: string, nodes: GraphNode[], order: number
       bestCols = cols;
     }
   }
-  if (isSubdiagram) bestCols = Math.min(4, Math.max(1, count));
+  if (isSubdiagram && !frameless) bestCols = Math.min(4, Math.max(1, count));
   const rows = Math.ceil(count / bestCols);
-  const gridWidth = 2 * FRAME_PAD + bestCols * colW + (bestCols - 1) * COL_GAP;
+  const gridWidth = 2 * pad + bestCols * colW + (bestCols - 1) * colGap;
   const width = Math.max(gridWidth, minHeaderWidth);
-  const height = FRAME_HEADER + rows * NODE_H + (rows - 1) * ROW_GAP + FRAME_PAD;
+  const height = headerH + rows * NODE_H + (rows - 1) * rowGap + pad;
   const layers = Array.from(new Set(nodes.map((node) => node.layer)));
   return { key, title, nodes, layers, order, cols: bestCols, rows, colW, width, height };
 }
 
 let elkInstance: InstanceType<typeof ELK> | null = null;
+let elkWorker: Worker | null = null;
+let elkWorkerUnavailable = false;
+let nextElkRequestId = 1;
 
-async function orderNodesWithElk(nodes: GraphNode[], edges: GraphEdge[]): Promise<string[]> {
+interface ElkGraphPayload {
+  id: string;
+  layoutOptions: Record<string, string>;
+  children: { id: string; width: number; height: number }[];
+  edges: { id: string; sources: string[]; targets: string[] }[];
+}
+
+interface ElkChildPosition {
+  id: string;
+  x?: number;
+  y?: number;
+}
+
+interface PendingElkRequest {
+  resolve: (children: ElkChildPosition[] | null) => void;
+  reject: (error: unknown) => void;
+}
+
+const pendingElkRequests = new Map<number, PendingElkRequest>();
+
+function fallbackOrder(nodes: GraphNode[]): string[] {
+  return [...nodes]
+    .sort((a, b) => {
+      const sa = SEVERITY_ORDER[a.severity] ?? 9;
+      const sb = SEVERITY_ORDER[b.severity] ?? 9;
+      if (sa !== sb) return sa - sb;
+      return nodeDisplayLabel(a).localeCompare(nodeDisplayLabel(b));
+    })
+    .map((node) => node.id);
+}
+
+function getElkWorker(): Worker | null {
+  if (elkWorkerUnavailable || typeof Worker === "undefined") return null;
+  if (elkWorker) return elkWorker;
+  try {
+    const worker = new Worker(new URL("./elkWorker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (event: MessageEvent<{ requestId?: number; children?: ElkChildPosition[]; error?: string }>) => {
+      const data = event.data;
+      if (!data || typeof data.requestId !== "number") return;
+      const pending = pendingElkRequests.get(data.requestId);
+      if (!pending) return;
+      pendingElkRequests.delete(data.requestId);
+      if (data.children) pending.resolve(data.children);
+      else pending.reject(new Error(data.error || "ELK worker layout failed"));
+    };
+    worker.onerror = () => {
+      elkWorkerUnavailable = true;
+      elkWorker = null;
+      for (const pending of pendingElkRequests.values()) pending.reject(new Error("ELK worker failed"));
+      pendingElkRequests.clear();
+      try {
+        worker.terminate();
+      } catch {
+        // ignore termination failures
+      }
+    };
+    elkWorker = worker;
+    return worker;
+  } catch {
+    elkWorkerUnavailable = true;
+    return null;
+  }
+}
+
+function layoutWithWorker(graph: ElkGraphPayload, signal?: AbortSignal): Promise<ElkChildPosition[] | null> {
+  const worker = getElkWorker();
+  if (!worker) return Promise.resolve(null);
+  if (signal?.aborted) return Promise.resolve(null);
+  const requestId = nextElkRequestId;
+  nextElkRequestId += 1;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      pendingElkRequests.delete(requestId);
+      signal?.removeEventListener("abort", onAbort);
+      fn();
+    };
+    const onAbort = () => {
+      try {
+        worker.postMessage({ type: "cancel", requestId });
+      } catch {
+        // worker may already be gone
+      }
+      finish(() => resolve(null));
+    };
+    pendingElkRequests.set(requestId, {
+      resolve: (children) => finish(() => resolve(children)),
+      reject: (error) => finish(() => reject(error)),
+    });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      worker.postMessage({ type: "layout", requestId, graph });
+    } catch (error) {
+      finish(() => reject(error));
+    }
+  });
+}
+
+function sortByElkChildren(nodes: GraphNode[], children: ElkChildPosition[]): string[] {
+  const positions = new Map<string, { x: number; y: number }>();
+  for (const child of children) positions.set(child.id, { x: child.x ?? 0, y: child.y ?? 0 });
+  return [...nodes]
+    .sort((a, b) => {
+      const pa = positions.get(a.id) ?? { x: 0, y: 0 };
+      const pb = positions.get(b.id) ?? { x: 0, y: 0 };
+      if (Math.abs(pa.y - pb.y) > 6) return pa.y - pb.y;
+      if (Math.abs(pa.x - pb.x) > 1) return pa.x - pb.x;
+      return a.id.localeCompare(b.id);
+    })
+    .map((node) => node.id);
+}
+
+async function orderNodesWithElk(nodes: GraphNode[], edges: GraphEdge[], signal?: AbortSignal): Promise<string[]> {
   if (nodes.length <= 1) return nodes.map((node) => node.id);
   const ids = new Set(nodes.map((node) => node.id));
   const boxes = new Map(nodes.map((node) => [node.id, measureNodeBox(node)]));
+  const graph: ElkGraphPayload = {
+    id: "root",
+    layoutOptions: {
+      "elk.algorithm": "layered",
+      "elk.direction": "DOWN",
+      "elk.spacing.nodeNode": "28",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "34",
+      "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
+      "elk.separateConnectedComponents": "true",
+      "elk.randomSeed": "7",
+    },
+    children: nodes.map((node) => {
+      const box = boxes.get(node.id)!;
+      return { id: node.id, width: box.width, height: box.height };
+    }),
+    edges: edges
+      .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+      .map((edge) => ({ id: edge.id, sources: [edge.source], targets: [edge.target] })),
+  };
   try {
+    const workerChildren = await layoutWithWorker(graph, signal);
+    if (signal?.aborted) return fallbackOrder(nodes);
+    if (workerChildren) return sortByElkChildren(nodes, workerChildren);
     if (!elkInstance) elkInstance = new ELK();
-    const graph = {
-      id: "root",
-      layoutOptions: {
-        "elk.algorithm": "layered",
-        "elk.direction": "DOWN",
-        "elk.spacing.nodeNode": "28",
-        "elk.layered.spacing.nodeNodeBetweenLayers": "34",
-        "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX",
-        "elk.separateConnectedComponents": "true",
-        "elk.randomSeed": "7",
-      },
-      children: nodes.map((node) => {
-        const box = boxes.get(node.id)!;
-        return { id: node.id, width: box.width, height: box.height };
-      }),
-      edges: edges
-        .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
-        .map((edge) => ({ id: edge.id, sources: [edge.source], targets: [edge.target] })),
-    };
     const result = await elkInstance.layout(graph);
-    const positions = new Map<string, { x: number; y: number }>();
-    for (const child of result.children ?? []) {
-      positions.set(child.id, { x: child.x ?? 0, y: child.y ?? 0 });
-    }
-    return [...nodes]
-      .sort((a, b) => {
-        const pa = positions.get(a.id) ?? { x: 0, y: 0 };
-        const pb = positions.get(b.id) ?? { x: 0, y: 0 };
-        if (Math.abs(pa.y - pb.y) > 6) return pa.y - pb.y;
-        if (Math.abs(pa.x - pb.x) > 1) return pa.x - pb.x;
-        return a.id.localeCompare(b.id);
-      })
-      .map((node) => node.id);
+    return sortByElkChildren(nodes, (result.children ?? []).map((child) => ({ id: child.id, x: child.x ?? 0, y: child.y ?? 0 })));
   } catch {
-    return [...nodes]
-      .sort((a, b) => {
-        const sa = SEVERITY_ORDER[a.severity] ?? 9;
-        const sb = SEVERITY_ORDER[b.severity] ?? 9;
-        if (sa !== sb) return sa - sb;
-        return nodeDisplayLabel(a).localeCompare(nodeDisplayLabel(b));
-      })
-      .map((node) => node.id);
+    return fallbackOrder(nodes);
   }
 }
 
@@ -756,7 +877,7 @@ export function edgeDisplayLabel(edge: GraphEdge): string {
 }
 
 export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLayout> {
-  const { nodes, edges, boundaries, subdiagram = false, frameTitle } = input;
+  const { nodes, edges, boundaries, subdiagram = false, frameTitle, frameless = false, signal } = input;
   if (nodes.length === 0) {
     return {
       nodes: [],
@@ -771,24 +892,24 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
 
   const groups = new Map<string, GraphNode[]>();
   for (const node of nodes) {
-    const key = subdiagram ? "__subdiagram__" : node.trust_boundary || "Khác";
+    const key = frameless ? "__root__" : subdiagram ? "__subdiagram__" : node.trust_boundary || "Khác";
     const list = groups.get(key) ?? [];
     list.push(node);
     groups.set(key, list);
   }
-  const orderedKeys = subdiagram ? ["__subdiagram__"] : frameOrderFromBoundaries(boundaries, groups);
+  const orderedKeys = frameless ? ["__root__"] : subdiagram ? ["__subdiagram__"] : frameOrderFromBoundaries(boundaries, groups);
 
   const plans: FramePlan[] = orderedKeys.map((key, order) => {
     const groupNodes = groups.get(key) ?? [];
-    const title = subdiagram ? frameTitle || groupNodes[0]?.trust_boundary || "Chi tiết" : key;
-    return planFrame(key, title, groupNodes, order, subdiagram);
+    const title = frameless ? "" : subdiagram ? frameTitle || groupNodes[0]?.trust_boundary || "Chi tiết" : key;
+    return planFrame(key, title, groupNodes, order, subdiagram, frameless);
   });
 
   const nodeOrders = await Promise.all(
     plans.map((plan) => {
       const ids = new Set(plan.nodes.map((node) => node.id));
       const localEdges = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
-      return orderNodesWithElk(plan.nodes, localEdges);
+      return orderNodesWithElk(plan.nodes, localEdges, signal);
     }),
   );
 
@@ -796,30 +917,36 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
   const frames: LayoutFrame[] = [];
   const layoutNodes: LayoutNode[] = [];
   const nodeById = new Map<string, LayoutNode>();
+  const framePad = frameless ? 0 : FRAME_PAD;
+  const frameHeaderH = frameless ? 0 : FRAME_HEADER;
+  const colGap = frameless ? FRAMELESS_GAP : COL_GAP;
+  const rowGap = frameless ? FRAMELESS_GAP : ROW_GAP;
   plans.forEach((plan, planIndex) => {
     const origin = packed.positions.get(plan.key) ?? { x: 0, y: 0 };
     const order = nodeOrders[planIndex];
     const byId = new Map(plan.nodes.map((node) => [node.id, node]));
-    frames.push({
-      key: plan.key,
-      title: plan.title,
-      x: origin.x,
-      y: origin.y,
-      width: plan.width,
-      height: plan.height,
-      clusterCount: plan.nodes.length,
-      memberCount: plan.nodes.reduce((sum, node) => sum + (node.member_count || 1), 0),
-      layers: plan.layers,
-      isSubdiagram: subdiagram,
-    });
+    if (!frameless) {
+      frames.push({
+        key: plan.key,
+        title: plan.title,
+        x: origin.x,
+        y: origin.y,
+        width: plan.width,
+        height: plan.height,
+        clusterCount: plan.nodes.length,
+        memberCount: plan.nodes.reduce((sum, node) => sum + (node.member_count || 1), 0),
+        layers: plan.layers,
+        isSubdiagram: subdiagram,
+      });
+    }
     order.forEach((nodeId, index) => {
       const node = byId.get(nodeId);
       if (!node) return;
       const box = measureNodeBox(node);
       const row = Math.floor(index / plan.cols);
       const col = index % plan.cols;
-      const x = origin.x + FRAME_PAD + col * (plan.colW + COL_GAP) + (plan.colW - box.width) / 2;
-      const y = origin.y + FRAME_HEADER + row * (NODE_H + ROW_GAP);
+      const x = origin.x + framePad + col * (plan.colW + colGap) + (plan.colW - box.width) / 2;
+      const y = origin.y + frameHeaderH + row * (NODE_H + rowGap);
       const layoutNode: LayoutNode = { id: node.id, node, x, y, width: box.width, height: box.height };
       layoutNodes.push(layoutNode);
       nodeById.set(node.id, layoutNode);
@@ -881,8 +1008,9 @@ export async function buildDiagramLayout(input: LayoutInput): Promise<DiagramLay
   const placements = resolveEdgeLabelPositions(labelEdges, layoutNodes, {
     labelHeight: LABEL_HEIGHT,
     gap: 6,
-    tSteps: 11,
-    maxPerpendicularSteps: 12,
+    tSteps: 15,
+    maxPerpendicularSteps: 16,
+    maxDisplacement: LABEL_MAX_DISPLACEMENT,
     bounds: labelBounds,
     frames: frames.map((frame) => ({
       x: frame.x,

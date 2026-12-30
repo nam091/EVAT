@@ -4,6 +4,9 @@ import {
   AlertTriangle,
   CheckCircle2,
   CloudUpload,
+  Copy,
+  Download,
+  FileCode2,
   FileJson2,
   FileText,
   FileUp,
@@ -17,7 +20,8 @@ import {
   Workflow,
 } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
-import { SOURCE_LABELS, SOURCE_MODE_LABELS, formatBytes, formatDateTime } from "../lib/format";
+import { SOURCE_LABELS, formatBytes, formatDateTime } from "../lib/format";
+import { downloadBlob } from "../lib/diagram/export";
 import { navigate } from "../lib/router";
 import type { IngestBatch, IngestSummary, Project, ProjectStatus } from "../lib/types";
 import { canWriteProject, useAuthStore } from "../stores/auth";
@@ -82,10 +86,10 @@ const SOURCES: SourceDef[] = [
   },
   {
     kind: "architecture",
-    title: "Kiến trúc bổ sung (YAML)",
-    description: "Thành phần và luồng dữ liệu khai báo thủ công để bổ sung các vùng đồ thị còn thiếu.",
-    accept: ".yaml,.yml",
-    hint: "YAML nodes/edges kiến trúc",
+    title: "Kiến trúc bổ sung (YAML/JSON)",
+    description: "Thành phần và luồng dữ liệu khai báo theo schema evat.arch.v1 hoặc YAML nodes/edges cũ để bổ sung vùng đồ thị còn thiếu.",
+    accept: ".yaml,.yml,.json",
+    hint: "YAML/JSON evat.arch.v1 hoặc nodes/edges cũ",
     icon: FileText,
     optional: true,
   },
@@ -121,8 +125,8 @@ const STAT_LABELS: Record<string, string> = {
   ous: "OU",
   domain_controllers: "Domain Controller",
   dcsync_principals: "Principal DCSync",
-  nodes: "Nút",
-  edges: "Cạnh",
+  nodes: "Thành phần",
+  edges: "Luồng",
   unresolved_objects: "Object chưa phân giải",
   failed_checks: "Kiểm tra thất bại",
   compliance_checks: "Kiểm tra compliance",
@@ -130,9 +134,10 @@ const STAT_LABELS: Record<string, string> = {
   hosts_checked: "Host kiểm tra",
 };
 
-function formatStatValue(key: string, value: unknown): string {
+const HIDDEN_STAT_KEYS = new Set(["source_mode", "schema_version", "origin"]);
+
+function formatStatValue(_key: string, value: unknown): string {
   if (Array.isArray(value)) return value.join(", ");
-  if (key === "source_mode") return SOURCE_MODE_LABELS[String(value)] ?? String(value);
   return String(value);
 }
 
@@ -143,7 +148,13 @@ function warningTone(code: string): "medium" | "low" | "high" {
 }
 
 function BatchStats({ stats, warnings, compact = false }: { stats: Record<string, unknown>; warnings: IngestBatch["warnings"]; compact?: boolean }) {
-  const entries = Object.entries(stats).filter(([, value]) => value !== null && value !== undefined && value !== "");
+  const entries = Object.entries(stats).filter(([key, value]) => {
+    if (HIDDEN_STAT_KEYS.has(key)) return false;
+    if (value === null || value === undefined || value === "") return false;
+    if (typeof value === "number" && value <= 0) return false;
+    if (Array.isArray(value) && value.length === 0) return false;
+    return true;
+  });
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {entries.map(([key, value]) => (
@@ -157,9 +168,9 @@ function BatchStats({ stats, warnings, compact = false }: { stats: Record<string
         </span>
       ))}
       {warnings?.map((warning) => (
-        <Badge key={warning.code} tone={warningTone(warning.code)} title={warning.message}>
-          <AlertTriangle className="h-3 w-3" aria-hidden />
-          {warning.code}
+        <Badge key={warning.code} tone={warningTone(warning.code)} title={warning.code} className="max-w-full whitespace-normal text-left leading-snug">
+          <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+          <span>{warning.message}</span>
         </Badge>
       ))}
       {entries.length === 0 && !compact ? <span className="text-[11px] text-muted">Không có thống kê.</span> : null}
@@ -185,6 +196,8 @@ function SourceCard({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<IngestSummary | null>(null);
+  const [archToolsOpen, setArchToolsOpen] = useState(false);
+  const [archBusy, setArchBusy] = useState<"sample" | "prompt" | null>(null);
   const Icon = source.icon;
 
   const acceptFile = (candidate: File | null | undefined) => {
@@ -198,6 +211,34 @@ function SourceCard({
     setDragActive(false);
     if (disabled) return;
     acceptFile(event.dataTransfer.files?.[0]);
+  };
+
+  const downloadArchSample = async () => {
+    setArchBusy("sample");
+    setError(null);
+    try {
+      const sample = await api.architecture.sample();
+      downloadBlob("evat-arch-v1-sample.yaml", new Blob([sample], { type: "application/yaml;charset=utf-8" }));
+      toast.success("Đã tải mẫu evat.arch.v1", "evat-arch-v1-sample.yaml");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setArchBusy(null);
+    }
+  };
+
+  const copyArchPrompt = async () => {
+    setArchBusy("prompt");
+    setError(null);
+    try {
+      const prompt = await api.architecture.extractionPrompt();
+      await navigator.clipboard.writeText(prompt);
+      toast.success("Đã sao chép Prompt trích xuất từ ảnh", "Prompt cấm AI bịa IP/port/TLS/Auth");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setArchBusy(null);
+    }
   };
 
   const upload = async () => {
@@ -288,6 +329,45 @@ function SourceCard({
           />
         </div>
 
+        {source.kind === "architecture" ? (
+          <div className="rounded-lg border border-subtle bg-canvas/40 p-2.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<FileCode2 className="h-3.5 w-3.5" />}
+              onClick={() => setArchToolsOpen((value) => !value)}
+              aria-expanded={archToolsOpen}
+              data-testid="arch-tools-button"
+            >
+              Tải mẫu &amp; Prompt trích xuất từ ảnh
+            </Button>
+            {archToolsOpen ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Download className="h-3.5 w-3.5" />}
+                  loading={archBusy === "sample"}
+                  onClick={() => void downloadArchSample()}
+                  data-testid="arch-sample-download"
+                >
+                  Tải mẫu YAML evat.arch.v1
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Copy className="h-3.5 w-3.5" />}
+                  loading={archBusy === "prompt"}
+                  onClick={() => void copyArchPrompt()}
+                  data-testid="arch-prompt-copy"
+                >
+                  Sao chép Prompt trích xuất từ ảnh
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {source.hasMode ? (
           <div>
             <label htmlFor={`mode-${source.kind}`} className="evat-label">
@@ -315,11 +395,6 @@ function SourceCard({
             <div className="mt-2">
               <BatchStats stats={result.stats} warnings={result.warnings} />
             </div>
-            {result.warnings?.map((warning) => (
-              <p key={warning.code} className="mt-2 text-[11px] leading-relaxed text-warn">
-                {warning.message}
-              </p>
-            ))}
           </div>
         ) : null}
 
@@ -474,7 +549,7 @@ export function IngestPage({ project }: { project: Project }) {
         <Card className="mt-5" data-testid="ingest-last-summary">
           <CardHeader
             title="Kết quả nạp gần nhất"
-            subtitle={`${SOURCE_LABELS[lastSummary.source_kind] ?? lastSummary.source_kind} · ${lastSummary.filename} · ${SOURCE_MODE_LABELS[lastSummary.source_mode] ?? lastSummary.source_mode}`}
+            subtitle={`${SOURCE_LABELS[lastSummary.source_kind] ?? lastSummary.source_kind} · ${lastSummary.filename}`}
             actions={
               <Button variant="ghost" size="sm" onClick={() => setLastSummary(null)}>
                 Ẩn
@@ -487,7 +562,7 @@ export function IngestPage({ project }: { project: Project }) {
               <div className="mt-3 space-y-1.5">
                 {lastSummary.warnings.map((warning) => (
                   <InfoNote key={warning.code} tone="warning">
-                    <strong className="font-mono text-[11px]">{warning.code}</strong> — {warning.message}
+                    {warning.message}
                   </InfoNote>
                 ))}
               </div>
@@ -528,7 +603,6 @@ export function IngestPage({ project }: { project: Project }) {
                   <th>Thời gian</th>
                   <th>Nguồn</th>
                   <th>Tệp</th>
-                  <th>Chế độ</th>
                   <th>Thống kê &amp; cảnh báo</th>
                 </tr>
               </thead>
@@ -540,7 +614,6 @@ export function IngestPage({ project }: { project: Project }) {
                     <td className="max-w-[220px] truncate text-xs text-ink" title={batch.filename}>
                       {batch.filename}
                     </td>
-                    <td className="whitespace-nowrap text-xs text-muted">{SOURCE_MODE_LABELS[batch.source_mode] ?? batch.source_mode}</td>
                     <td>
                       <BatchStats stats={batch.stats} warnings={batch.warnings} />
                     </td>

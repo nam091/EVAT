@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FlaskConical, Play, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FlaskConical, ListChecks, Play, Plus, Trash2 } from "lucide-react";
 import { api, errorMessage } from "../../lib/api";
 import { downloadBlob } from "../../lib/diagram/export";
 import type {
@@ -8,18 +8,20 @@ import type {
   GraphEdge,
   GraphNode,
   Project,
+  RemediationPlan,
   WhatIfAction,
   WhatIfActionType,
   WhatIfResult,
 } from "../../lib/types";
 import { toast } from "../../stores/toast";
-import { Badge, Button, Drawer, ErrorBanner, InfoNote, Select } from "../../components/ui";
+import { Badge, Button, Drawer, ErrorBanner, Select } from "../../components/ui";
 
 const ACTION_TYPES: { value: WhatIfActionType; label: string }[] = [
   { value: "BLOCK_NODE", label: "Chặn node / khối" },
   { value: "BLOCK_EDGE", label: "Chặn luồng dữ liệu" },
   { value: "PATCH_FINDING", label: "Vá một phát hiện" },
   { value: "PATCH_CVE", label: "Vá theo CVE" },
+  { value: "PATCH_NODE_EXPLOITS", label: "Vá toàn bộ lỗ hổng trên node" },
   { value: "APPLY_CONTROL", label: "Áp dụng kiểm soát phân vùng" },
 ];
 
@@ -45,6 +47,10 @@ function actionSummary(action: WhatIfAction, nodes: GraphNode[], edges: GraphEdg
     return `Vá phát hiện ${finding?.title ?? action.finding_ref_id}`;
   }
   if (action.type === "PATCH_CVE") return `Vá toàn bộ phát hiện ${action.cve}`;
+  if (action.type === "PATCH_NODE_EXPLOITS") {
+    const node = nodes.find((item) => item.id === action.node_key || item.key === action.node_key);
+    return `Vá toàn bộ lỗ hổng khai thác trên ${node?.label ?? action.node_key}`;
+  }
   return `Áp dụng ${action.control} giữa ${action.from_boundary} và ${action.to_boundary}`;
 }
 
@@ -90,6 +96,9 @@ export function WhatIfDrawer({
   const [result, setResult] = useState<WhatIfResult | null>(initialResult ?? null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [plan, setPlan] = useState<RemediationPlan | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
 
   useEffect(() => {
     if (providedFindings) {
@@ -162,6 +171,9 @@ export function WhatIfDrawer({
     } else if (actionType === "PATCH_CVE") {
       if (!cve) return setError("Chọn CVE cần vá.");
       action = { type: "PATCH_CVE", cve };
+    } else if (actionType === "PATCH_NODE_EXPLOITS") {
+      if (!nodeKey) return setError("Chọn node cần vá toàn bộ lỗ hổng khai thác.");
+      action = { type: "PATCH_NODE_EXPLOITS", node_key: nodeKey };
     } else {
       if (!fromBoundary || !toBoundary || fromBoundary === toBoundary) {
         return setError("Chọn hai Trust Boundary khác nhau để áp dụng kiểm soát.");
@@ -183,6 +195,37 @@ export function WhatIfDrawer({
       setResult(res);
       onResult(res);
       toast.success("Đã mô phỏng What-If", res.message);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const loadPlan = async () => {
+    setPlanLoading(true);
+    setPlanError(null);
+    try {
+      const res = await api.whatIf.remediationPlan(project.id);
+      setPlan(res);
+    } catch (err) {
+      setPlanError(errorMessage(err));
+    } finally {
+      setPlanLoading(false);
+    }
+  };
+
+  const applyPlan = async () => {
+    if (!plan || plan.steps.length === 0) return;
+    const planActions = plan.steps.map((step) => step.action);
+    setActions(planActions);
+    setError(null);
+    setRunning(true);
+    try {
+      const res = await api.whatIf.simulate(project.id, planActions);
+      setResult(res);
+      onResult(res);
+      toast.success("Đã áp dụng lộ trình vào mô phỏng", res.message);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -219,13 +262,15 @@ export function WhatIfDrawer({
       widthClass="w-full max-w-[620px]"
       title="Mô phỏng What-If (Trước vs Sau)"
       subtitle={
-        <span>
-          Stateless in-memory · không ghi CSDL/audit · {project.name}
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <Badge tone="neutral" title="Kết quả mô phỏng chỉ tồn tại trong phiên làm việc, không lưu vào CSDL hay audit.">
+            Mô phỏng tạm thời
+          </Badge>
+          <span>{project.name}</span>
         </span>
       }
       footer={
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-muted">Kết quả chỉ dùng để tham khảo kịch bản, không thay đổi dữ liệu dự án.</span>
+        <div className="flex items-center justify-end gap-2">
           <div className="flex items-center gap-2">
             {result ? (
               <Button variant="secondary" size="sm" icon={<Download className="h-3.5 w-3.5" />} onClick={exportResult} data-testid="what-if-export-json">
@@ -240,9 +285,92 @@ export function WhatIfDrawer({
       }
     >
       <div className="space-y-5">
-        <InfoNote tone="primary">
-          Thêm một hoặc nhiều hành động (chặn node, chặn luồng, vá phát hiện/CVE, áp dụng kiểm soát phân vùng) rồi chạy mô phỏng để so sánh đường tấn công trước và sau. Kết quả không được lưu vào CSDL.
-        </InfoNote>
+        <section className="rounded-lg border border-subtle bg-canvas/40 p-3" data-testid="remediation-section">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
+                <ListChecks className="h-3.5 w-3.5" aria-hidden />
+                Đề xuất lộ trình tối ưu
+              </h3>
+              <p className="mt-1 text-[11px] leading-snug text-muted">
+                Tối đa 5 bước, ưu tiên giảm đường tấn công trên chi phí triển khai.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<ListChecks className="h-3.5 w-3.5" />}
+              loading={planLoading}
+              onClick={() => void loadPlan()}
+              data-testid="remediation-plan-button"
+            >
+              Đề xuất lộ trình tối ưu
+            </Button>
+          </div>
+          {planError ? (
+            <div className="mt-2">
+              <ErrorBanner message={planError} />
+            </div>
+          ) : null}
+          {plan ? (
+            <div className="mt-3 space-y-2" data-testid="remediation-plan">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge tone={plan.steps.length > 0 ? "pass" : "neutral"}>{plan.message}</Badge>
+                {plan.steps.length > 0 ? (
+                  <Badge tone="neutral">
+                    {plan.paths_before} → {plan.paths_after} đường tấn công
+                  </Badge>
+                ) : null}
+              </div>
+              {plan.steps.length > 0 ? (
+                <>
+                  <ol className="space-y-1.5" data-testid="remediation-steps">
+                    {plan.steps.map((step) => (
+                      <li
+                        key={step.step}
+                        className="rounded-md border border-subtle bg-surface px-2.5 py-2"
+                        data-testid={`remediation-step-${step.step}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-mono text-[10.5px] font-semibold text-primary">Bước {step.step}</p>
+                            <p className="mt-0.5 text-[12px] font-medium text-ink">{step.title}</p>
+                            <p className="mt-0.5 text-[10.5px] leading-snug text-muted">{step.description}</p>
+                          </div>
+                          <Badge
+                            tone={step.effort === "LOW" ? "pass" : step.effort === "MEDIUM" ? "medium" : "high"}
+                            className="shrink-0"
+                          >
+                            {step.effort_label}
+                          </Badge>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-muted">
+                          <span>Giảm {step.paths_eliminated} đường</span>
+                          <span>·</span>
+                          <span>Còn {step.paths_remaining}</span>
+                          <span>·</span>
+                          <span className="font-semibold text-pass">Giảm cộng dồn {step.cumulative_reduction_pct}%</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="flex justify-end">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<Play className="h-3.5 w-3.5" />}
+                      loading={running}
+                      onClick={() => void applyPlan()}
+                      data-testid="remediation-apply"
+                    >
+                      Áp vào mô phỏng
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
 
         <section className="rounded-lg border border-subtle bg-canvas/40 p-3">
           <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
@@ -274,6 +402,26 @@ export function WhatIfDrawer({
                   Node / khối cần chặn
                 </label>
                 <Select id="what-if-node" data-testid="what-if-node-select" value={nodeKey} onChange={(event) => setNodeKey(event.target.value)}>
+                  {nodes.map((node) => (
+                    <option key={node.id} value={node.id}>
+                      {node.label} · {node.trust_boundary}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
+
+            {actionType === "PATCH_NODE_EXPLOITS" ? (
+              <div>
+                <label htmlFor="what-if-node-exploits" className="evat-label">
+                  Node cần vá toàn bộ lỗ hổng khai thác
+                </label>
+                <Select
+                  id="what-if-node-exploits"
+                  data-testid="what-if-node-exploits-select"
+                  value={nodeKey}
+                  onChange={(event) => setNodeKey(event.target.value)}
+                >
                   {nodes.map((node) => (
                     <option key={node.id} value={node.id}>
                       {node.label} · {node.trust_boundary}

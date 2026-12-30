@@ -212,7 +212,7 @@ class IngestWriter:
         kind = str(candidate.get("kind") or "FLOW").upper()
         label = str(candidate.get("label") or kind)
         provenance = str(candidate.get("provenance") or "OBSERVED").upper()
-        if provenance not in {"OBSERVED", "INFERRED"}:
+        if provenance not in {"OBSERVED", "INFERRED", "MANUAL_VERIFIED"}:
             provenance = "OBSERVED"
         structural = kind in {"CONTAINS", "BRIDGE", "MEMBER_OF", "JOINED_DOMAIN"}
         boundary = bool(candidate.get("is_boundary_crossing")) if candidate.get("is_boundary_crossing") is not None else False
@@ -228,8 +228,10 @@ class IngestWriter:
         existing = self.edges.get(edge_key)
         attrs = dict(candidate.get("attributes") or {})
         if existing is not None:
-            if existing.provenance == "INFERRED" and provenance == "OBSERVED":
-                existing.provenance = "OBSERVED"
+            if existing.provenance == "INFERRED" and provenance in {"OBSERVED", "MANUAL_VERIFIED"}:
+                existing.provenance = provenance
+            elif existing.provenance == "OBSERVED" and provenance == "MANUAL_VERIFIED":
+                existing.provenance = "MANUAL_VERIFIED"
             existing.is_boundary_crossing = bool(existing.is_boundary_crossing) or boundary
             existing.has_tls = bool(existing.has_tls) or has_tls
             existing.has_auth = bool(existing.has_auth) or has_auth

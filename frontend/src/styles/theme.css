@@ -59,14 +59,14 @@
   --warn-tint: rgba(217, 119, 6, 0.12);
   --danger: #e11d48;
   --danger-tint: rgba(225, 29, 72, 0.1);
-  --critical: #881337;
+  --critical: #8b0000;
   --critical-fg: #ffffff;
   --advisory: #7c3aed;
   --advisory-tint: rgba(124, 58, 237, 0.1);
 
-  --sev-critical-bg: #881337;
+  --sev-critical-bg: #8b0000;
   --sev-critical-fg: #ffffff;
-  --sev-critical-border: #881337;
+  --sev-critical-border: #8b0000;
   --sev-high-bg: #e11d48;
   --sev-high-fg: #ffffff;
   --sev-high-border: #e11d48;
@@ -121,14 +121,14 @@
   --warn-tint: rgba(251, 191, 36, 0.14);
   --danger: #fb7185;
   --danger-tint: rgba(251, 113, 133, 0.14);
-  --critical: #be123c;
+  --critical: #8b0000;
   --critical-fg: #ffffff;
   --advisory: #a78bfa;
   --advisory-tint: rgba(167, 139, 250, 0.14);
 
-  --sev-critical-bg: #be123c;
+  --sev-critical-bg: #8b0000;
   --sev-critical-fg: #ffffff;
-  --sev-critical-border: #fb7185;
+  --sev-critical-border: #8b0000;
   --sev-high-bg: #9f1239;
   --sev-high-fg: #ffe4e6;
   --sev-high-border: #fb7185;

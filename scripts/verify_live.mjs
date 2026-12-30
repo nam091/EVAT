@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.EVAT_BASE_URL || "http://127.0.0.1:8091";
-const SHOT_DIR = process.env.EVAT_SHOT_DIR || path.join(os.homedir(), ".capy/work/evat-shots-v21");
+const SHOT_DIR = process.env.EVAT_SHOT_DIR || path.join(os.homedir(), ".capy/work/evat-shots-v22");
 const EVIDENCE_DIR = process.env.EVAT_EVIDENCE_DIR || path.join(os.homedir(), ".capy/work/evat-evidences");
 const HEADLESS = process.env.EVAT_HEADED !== "1";
 mkdirSync(SHOT_DIR, { recursive: true });
@@ -20,9 +20,11 @@ const SAMPLES = {
   hostAudit: path.join(ROOT, "samples/host_audit/hardeningkitty.json"),
   evidence: path.join(ROOT, "samples/evidence/poc-sample.png"),
   knowledge: path.join(ROOT, "samples/knowledge/cve_cwe_sample.json"),
+  architecture: path.join(ROOT, "backend/app/knowledge/evat-arch-v1.sample.yaml"),
 };
 
 const issues = { console: [], pageErrors: [], badResponses: [], externalRequests: [], requestFailures: [] };
+const workerUrls = [];
 const results = [];
 const steps = [];
 let shotIndex = 0;
@@ -83,6 +85,7 @@ function attach(page, label) {
   page.on("response", (res) => {
     if (res.status() >= 400) issues.badResponses.push(`[${label}] ${res.status()} ${res.request().method()} ${res.url()}`);
   });
+  page.on("worker", (worker) => workerUrls.push(worker.url()));
 }
 
 async function shot(page, name) {
@@ -431,6 +434,7 @@ const context = await browser.newContext({
   locale: "vi-VN",
   timezoneId: "Asia/Ho_Chi_Minh",
   acceptDownloads: true,
+  permissions: ["clipboard-read", "clipboard-write"],
 });
 const page = await context.newPage();
 attach(page, "main");
@@ -452,8 +456,8 @@ page.waitForFunction = async (fn, arg, options = {}) => {
 };
 
 const stamp = Date.now().toString().slice(-7);
-const tempProjectName = `QA v21 ${stamp}`;
-const tempProjectCode = `QA21-${stamp}`;
+const tempProjectName = `QA v22 ${stamp}`;
+const tempProjectCode = `QA22-${stamp}`;
 let tempProjectId = null;
 let evidenceSnapshotBefore = [];
 
@@ -469,6 +473,11 @@ try {
   await page.waitForSelector('[data-testid="project-list"]', { timeout: 15000 });
   const demoCard = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
   record("seeded-demo-project-visible", (await demoCard.count()) === 1, "EVAT-DEMO visible after login");
+  const health = await api(null, "/health");
+  record("health-version-2-2-0", health.version === "2.2.0" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
+  const indexResponse = await fetch(`${BASE}/`);
+  const cspHeader = indexResponse.headers.get("content-security-policy") || "";
+  record("csp-worker-src", cspHeader.includes("worker-src 'self' blob:"), cspHeader.slice(0, 160));
   const leadToken = await tokenOf(page);
   const demoProject = (await api(leadToken, "/projects")).projects.find((p) => p.code === "EVAT-DEMO");
   assert(demoProject, "EVAT-DEMO missing via API");
@@ -477,7 +486,7 @@ try {
   const temp = await api(leadToken, "/projects", {
     method: "POST",
     expectStatus: 201,
-    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.1.0 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
+    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.2.0 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
   });
   tempProjectId = temp.id;
   await page.goto(`${BASE}/#/projects/${tempProjectId}/ingest`, { waitUntil: "domcontentloaded" });
@@ -504,82 +513,255 @@ try {
   );
   await shot(page, "ingest-host-audit-result");
 
-  note("2. Demo DFD: 3 modes, Fix 5 geometry, responsive 1440/1280/1024");
-  await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
-  await waitDiagramReady(page, { minNodes: 20 });
+  const archCardText = await page.locator('[data-testid="ingest-card-architecture"]').innerText();
+  record("ingest-architecture-card-v1", archCardText.includes("Kiến trúc bổ sung (YAML/JSON)"), archCardText.split("\n")[0]);
+  await page.click('[data-testid="arch-tools-button"]');
+  await page.waitForSelector('[data-testid="arch-sample-download"]', { timeout: 5000 });
+  const samplePath = path.join(SHOT_DIR, "evat-arch-v1-sample.yaml");
+  const sampleDownload = await downloadByClick(page, () => page.click('[data-testid="arch-sample-download"]'), samplePath);
+  const sampleYaml = readFileSync(samplePath, "utf8");
+  record("arch-sample-download-ui", sampleDownload.size > 500 && sampleYaml.includes("schema_version: evat.arch.v1"), `${sampleDownload.filename} (${sampleDownload.size} bytes)`);
+  await page.click('[data-testid="arch-prompt-copy"]');
+  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Đã sao chép Prompt trích xuất từ ảnh")', { timeout: 5000 });
+  const copiedPrompt = await page.evaluate(() => navigator.clipboard.readText());
+  record("arch-extraction-prompt-copy-ui", copiedPrompt.includes("KHÔNG bịa IP") && copiedPrompt.includes("has_tls") && copiedPrompt.includes("provenance: INFERRED"), `${copiedPrompt.length} chars`);
   await clearToasts(page);
+  await shot(page, "ingest-architecture-tools");
+  ingestTexts.architecture = await uploadSample(page, "architecture", SAMPLES.architecture);
+  record(
+    "ingest-architecture-v1-ui",
+    ingestTexts.architecture.includes("evat-arch-v1.sample.yaml") &&
+      ingestTexts.architecture.includes("Thành phần") &&
+      ingestTexts.architecture.includes("Luồng") &&
+      ingestTexts.architecture.includes("Dữ liệu trích xuất từ sơ đồ — cần xác nhận thực tế") &&
+      !/DIAGRAM_IMPORTED|schema_version|source_mode/i.test(ingestTexts.architecture),
+    ingestTexts.architecture.slice(0, 260),
+  );
+  await shot(page, "ingest-architecture-result");
+
+  note("2. Demo DFD v2.2: Level0 frameless, complex blocks, geometry 1440/1280/1024, Focus, Level1 breadcrumb/stubs, exports");
+  await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
+  await waitDiagramReady(page, { minNodes: 8 });
+  await clearToasts(page);
+  const demoGraph = await api(leadToken, `/projects/${demoProject.id}/graph`);
+  const level0 = demoGraph.level0;
+  assert(level0 && level0.frameless === true, "level0 payload missing frameless");
+  const complexBlocks = level0.nodes.filter((node) => node.is_complex);
   const modeButtons = await page.locator('[data-testid^="diagram-mode-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
-  record("diagram-three-modes-only", modeButtons.length === 3 && modeButtons.includes("diagram-mode-standard") && modeButtons.includes("diagram-mode-attack") && modeButtons.includes("diagram-mode-report"), modeButtons.join(","));
+  const modeLabels = await page.locator('[data-testid^="diagram-mode-"]').allInnerTexts();
+  record(
+    "diagram-three-modes-only",
+    modeButtons.length === 3 && modeButtons.includes("diagram-mode-standard") && modeButtons.includes("diagram-mode-attack") && modeButtons.includes("diagram-mode-report") && modeLabels.join("|") === "Tổng quan|Attack Path|Thu gọn",
+    `${modeButtons.join(",")} labels=${modeLabels.join("|")}`,
+  );
   const bodyText = await page.locator("body").innerText();
   record("no-attack-tree-word-ui", !/attack tree/i.test(bodyText), "no Attack Tree UI");
-  await geometryCheck(page, "demo-1440", { minZoom: 0.7, minNodes: 20, expectNodes: 25, expectEdges: 27 });
-  await shot(page, "dfd-standard-1440");
+  const level0State = await page.evaluate(() => ({
+    frames: document.querySelectorAll("[data-frame]").length,
+    complex: document.querySelectorAll('[data-node-id][data-complex="true"]').length,
+    complexBorders: document.querySelectorAll('[data-complex-border="true"]').length,
+    nodes: document.querySelectorAll("[data-node-id]").length,
+    edges: document.querySelectorAll("path[data-edge-id]").length,
+  }));
+  record(
+    "diagram-level0-frameless-complex",
+    level0State.frames === 0 &&
+      level0State.complex === complexBlocks.length &&
+      level0State.complexBorders === complexBlocks.length &&
+      level0State.nodes === level0.nodes.length &&
+      level0State.edges === level0.edges.length,
+    `frames=${level0State.frames} complex=${level0State.complex}/${complexBlocks.length} borders=${level0State.complexBorders} nodes=${level0State.nodes}/${level0.nodes.length} edges=${level0State.edges}/${level0.edges.length}`,
+  );
+  const geo1440 = await geometryCheck(page, "demo-level0-1440", { minZoom: 0.7, minNodes: level0.nodes.length, expectNodes: level0.nodes.length, expectEdges: level0.edges.length });
+  record("geometry-label-boundary-overlap-0", geo1440.labelBoundaryBorderOverlap === 0 && geo1440.headerBadgeOverlap === 0, `labelFrame=${geo1440.labelBoundaryBorderOverlap} headerBadge=${geo1440.headerBadgeOverlap}`);
+  await shot(page, "dfd-level0-1440");
   const noOverflow1440 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   record("layout-no-horizontal-overflow-1440", noOverflow1440, "1440px");
+
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.waitForTimeout(500);
-  await geometryCheck(page, "demo-1280", { minZoom: 0.65, minNodes: 20 });
-  await shot(page, "dfd-standard-1280");
+  await page.waitForTimeout(650);
+  const geo1280 = await geometryCheck(page, "demo-level0-1280", { minZoom: 0.7, minNodes: level0.nodes.length, expectNodes: level0.nodes.length, expectEdges: level0.edges.length });
+  record("zoom-1280-at-least-70", geo1280.zoom >= 0.7, `zoom=${geo1280.zoom.toFixed(3)} (${geo1280.zoomText})`);
+  const header1280 = await page.evaluate(() => {
+    const header = document.querySelector('[data-testid="diagram-header"]');
+    if (!header) return { singleRow: false, reason: "missing header" };
+    const hr = header.getBoundingClientRect();
+    const children = Array.from(header.children).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    });
+    const controls = Array.from(header.querySelectorAll("button, select")).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    }).filter((r) => r.right > r.left);
+    const tops = controls.map((r) => r.top);
+    const bottoms = controls.map((r) => r.bottom);
+    const inBounds = controls.every((r) => r.left >= hr.left - 1 && r.right <= hr.right + 1 && r.top >= hr.top - 1 && r.bottom <= hr.bottom + 1);
+    const singleRow = children.length >= 2 && Math.abs(children[0].top - children[1].top) < 24 && children[0].right <= children[1].left + 1 && Math.max(...bottoms) - Math.min(...tops) < 40 && inBounds && header.scrollWidth <= header.clientWidth + 1;
+    return { singleRow, height: hr.height, width: hr.width, scrollWidth: header.scrollWidth, clientWidth: header.clientWidth, controls: controls.length, titleRight: children[0]?.right, controlsLeft: children[1]?.left };
+  });
+  record("header-single-row-1280", header1280.singleRow === true, JSON.stringify(header1280));
+  await shot(page, "dfd-level0-1280");
   const noOverflow1280 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   record("layout-no-horizontal-overflow-1280", noOverflow1280, "1280px");
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await page.waitForTimeout(500);
-  await geometryCheck(page, "demo-1024", { minZoom: 0.5, minNodes: 20 });
-  const noOverflow1024 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
-  record("layout-no-horizontal-overflow-1024", noOverflow1024, "1024px");
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(500);
-  await geometryCheck(page, "demo-1440-return", { minZoom: 0.7, minNodes: 20 });
 
-  await page.click('[data-testid="diagram-mode-attack"]');
-  await page.waitForFunction(() => document.querySelectorAll('[data-node-id][data-on-path="true"]').length > 0, null, { timeout: 15000 });
-  await page.waitForFunction(() => !document.body.innerText.includes("Đang cập nhật sơ đồ"), null, { timeout: 15000 });
-  await page.waitForTimeout(450);
-  const onPathNodes = await page.locator('[data-node-id][data-on-path="true"]').count();
-  record("diagram-attack-mode", onPathNodes > 0, `onPathNodes=${onPathNodes}`);
-  await shot(page, "dfd-attack-path");
-  await page.click('[data-testid="diagram-mode-report"]');
-  await page.waitForFunction(() => !document.body.innerText.includes("Đang cập nhật sơ đồ"), null, { timeout: 15000 });
-  await page.waitForTimeout(700);
-  const reportNodes = await page.locator("[data-node-id]").count();
-  record("diagram-report-mode", reportNodes > 0 && reportNodes <= 25, `reportNodes=${reportNodes}`);
-  await page.click('[data-testid="diagram-mode-standard"]');
-  await waitDiagramReady(page, { minNodes: 20 });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.waitForTimeout(650);
+  const geo1024 = await geometryCheck(page, "demo-level0-1024", { minZoom: 0.5, minNodes: level0.nodes.length, expectNodes: level0.nodes.length, expectEdges: level0.edges.length });
+  const noOverflow1024 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  record("layout-no-horizontal-overflow-1024", noOverflow1024, `1024px zoom=${geo1024.zoom.toFixed(3)}`);
+  await shot(page, "dfd-level0-1024");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(650);
+  await waitDiagramReady(page, { minNodes: level0.nodes.length });
+
+  await page.click('[data-testid="diagram-filter-button"]');
+  await page.waitForSelector('[data-testid="diagram-filter-popover"]', { timeout: 5000 });
+  await shot(page, "dfd-filter-popover");
+  const noAdGraph = await api(leadToken, `/projects/${demoProject.id}/graph?layers=NETWORK,APP_K8S`);
+  const expectedNoAd = noAdGraph.level0.nodes.length;
   await page.click('[data-testid="layer-toggle-AD"]');
-  await page.waitForFunction(() => document.querySelectorAll("[data-node-id]").length === 16, null, { timeout: 15000 });
+  await page.waitForFunction((n) => document.querySelectorAll("[data-node-id]").length === n, expectedNoAd, { timeout: 15000 });
+  await waitDiagramReady(page, { minNodes: 1 });
   const pureAdHidden = (await page.locator('[data-node-label="WEBADMIN"]').count()) === 0;
   const filteredNodes = await page.locator("[data-node-id]").count();
-  record("diagram-layer-toggle", pureAdHidden && filteredNodes === 16, `AD off: 25 → ${filteredNodes} nodes; merged NETWORK+AD nodes remain`);
+  record("diagram-layer-toggle", pureAdHidden && filteredNodes === expectedNoAd, `AD off: ${level0.nodes.length} → ${filteredNodes} blocks (API ${expectedNoAd})`);
   await page.click('[data-testid="layer-toggle-AD"]');
-  await page.waitForFunction(() => document.querySelectorAll("[data-node-id]").length === 25, null, { timeout: 15000 });
-  await waitDiagramReady(page, { minNodes: 20 });
+  await page.waitForFunction((n) => document.querySelectorAll("[data-node-id]").length === n, level0.nodes.length, { timeout: 15000 });
+  await waitDiagramReady(page, { minNodes: level0.nodes.length });
 
-  note("3. What-If stateless drawer on demo (BLOCK_NODE + dashed green eliminated path + JSON export)");
+  const focusValue = await page.locator('[data-testid="focus-select"] option').evaluateAll((opts) => opts.find((opt) => (opt.textContent || "").trim() === "DB-01")?.value);
+  assert(focusValue, "focus DB-01 option missing");
+  await page.selectOption('[data-testid="focus-select"]', focusValue);
+  await page.waitForSelector('[data-testid="focus-pill"]', { timeout: 15000 });
+  await page.waitForFunction(() => !document.body.innerText.includes("Đang cập nhật sơ đồ"), null, { timeout: 15000 });
+  await page.waitForTimeout(500);
+  const focusState = await page.evaluate(() => ({
+    pill: document.querySelector('[data-testid="focus-pill"]')?.textContent || "",
+    nodes: document.querySelectorAll("[data-node-id]").length,
+    labels: document.querySelectorAll("[data-label-for]").length,
+  }));
+  record(
+    "diagram-focus-crown-jewel",
+    focusState.pill.includes("Đang lọc: DB-01") && /\(\d+\/\d+ khối\)/.test(focusState.pill) && focusState.pill.includes("×") && focusState.nodes > 0 && focusState.nodes < demoGraph.nodes.length,
+    `${focusState.pill.trim()} nodes=${focusState.nodes}/${demoGraph.nodes.length}`,
+  );
+  await shot(page, "dfd-focus-db01");
+  await page.click('[data-testid="focus-clear"]');
+  await page.waitForFunction((n) => document.querySelectorAll("[data-node-id]").length === n, level0.nodes.length, { timeout: 15000 });
+  await waitDiagramReady(page, { minNodes: level0.nodes.length });
+
+  const corpBlock = level0.nodes.find((node) => node.label === "CORP.EVAT.LOCAL");
+  assert(corpBlock && corpBlock.is_complex, "CORP complex block missing");
+  await page.locator('[data-node-id][data-node-label="CORP.EVAT.LOCAL"]').first().dblclick();
+  await page.waitForSelector('[data-testid="diagram-breadcrumb"]', { timeout: 10000 });
+  await waitDiagramReady(page, { minNodes: 5 });
+  await page.waitForSelector('[data-testid="boundary-stubs"]', { timeout: 10000 });
+  const subState = await page.evaluate(() => ({
+    crumb: document.querySelector('[data-testid="diagram-breadcrumb"]')?.textContent || "",
+    stubs: document.querySelector('[data-testid="boundary-stubs"]')?.textContent || "",
+    nodes: document.querySelectorAll("[data-node-id]").length,
+    edges: document.querySelectorAll("path[data-edge-id]").length,
+  }));
+  record("diagram-level1-breadcrumb", subState.crumb.includes("Tổng quan") && subState.crumb.includes("CORP.EVAT.LOCAL"), subState.crumb.trim());
+  record("diagram-level1-boundary-stubs", subState.stubs.includes("Cổng biên") && subState.stubs.length > 20, subState.stubs.replace(/\s+/g, " ").slice(0, 140));
+  record("diagram-level1-nodes", subState.nodes === corpBlock.cluster_ids.length, `nodes=${subState.nodes}/${corpBlock.cluster_ids.length} edges=${subState.edges}`);
+  await shot(page, "dfd-level1-corp-breadcrumb");
+
+  await page.click('[data-testid="diagram-more-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-svg"]', { timeout: 5000 });
+  const svgPath = path.join(SHOT_DIR, "evat-dfd-corp.svg");
+  const svgDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-svg"]'), svgPath);
+  const svgText = readFileSync(svgPath, "utf8");
+  record("diagram-export-svg-current-view", svgDownload.size > 1000 && svgText.includes("<svg") && svgText.includes("CORP.EVAT.LOCAL") && !svgText.includes("DB-01"), `${svgDownload.filename} (${svgDownload.size} bytes)`);
+  await page.click('[data-testid="diagram-more-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-png"]', { timeout: 5000 });
+  const pngPath = path.join(SHOT_DIR, "evat-dfd-corp.png");
+  const pngDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png"]'), pngPath);
+  const pngHead = readFileSync(pngPath).subarray(0, 4).toString("hex");
+  record("diagram-export-png-current-view", pngDownload.size > 1000 && pngHead === "89504e47", `${pngDownload.filename} (${pngDownload.size} bytes)`);
+  await page.click('[data-testid="breadcrumb-root"]');
+  await page.waitForFunction((n) => document.querySelectorAll("[data-node-id]").length === n, level0.nodes.length, { timeout: 15000 });
+  await waitDiagramReady(page, { minNodes: level0.nodes.length });
+
+  const attackPathClusters = new Set();
+  for (const path of demoGraph.attack_paths.paths) {
+    for (const key of path.cluster_keys || []) attackPathClusters.add(key);
+  }
+  await page.click('[data-testid="diagram-mode-attack"]');
+  await page.waitForFunction(
+    (n) => document.querySelectorAll('[data-node-id][data-on-path="true"]').length === n && document.querySelectorAll("[data-node-id]").length === n,
+    attackPathClusters.size,
+    { timeout: 15000 },
+  );
+  await waitDiagramReady(page, { minNodes: 1 });
+  const onPathNodes = await page.locator('[data-node-id][data-on-path="true"]').count();
+  const attackNodeCount = await page.locator("[data-node-id]").count();
+  record("diagram-attack-mode", onPathNodes === attackPathClusters.size && attackNodeCount === attackPathClusters.size, `onPathNodes=${onPathNodes} nodes=${attackNodeCount} expected=${attackPathClusters.size}`);
+  await shot(page, "dfd-attack-path");
+  await page.click('[data-testid="diagram-mode-report"]');
+  await waitDiagramReady(page, { minNodes: 5 });
+  const reportNodes = await page.locator("[data-node-id]").count();
+  record("diagram-report-mode", reportNodes > 0 && reportNodes <= demoGraph.nodes.length, `reportNodes=${reportNodes}`);
+  await page.click('[data-testid="diagram-mode-standard"]');
+  await page.waitForFunction((n) => document.querySelectorAll("[data-node-id]").length === n, level0.nodes.length, { timeout: 15000 });
+  await waitDiagramReady(page, { minNodes: level0.nodes.length });
+
+  note("3. What-If stateless + Remediation Planner on demo (plan steps, apply, dashed overlay, JSON export)");
   await page.click('[data-testid="what-if-open"]');
   await page.waitForSelector('[data-testid="what-if-drawer"]', { timeout: 5000 });
-  const whatIfTypes = await page.locator('[data-testid="what-if-action-type"] option').allInnerTexts();
-  record("what-if-five-actions", whatIfTypes.length === 5, whatIfTypes.join(", "));
-  const nodeOption = page.locator('[data-testid="what-if-node-select"] option').filter({ hasText: "DOMAIN ADMINS" }).first();
-  const nodeValue = await nodeOption.getAttribute("value");
-  await page.selectOption('[data-testid="what-if-node-select"]', nodeValue);
-  await page.click('[data-testid="what-if-add-action"]');
-  await page.waitForSelector('[data-testid="what-if-actions"]');
-  await page.click('[data-testid="what-if-run"]');
-  await page.waitForSelector('[data-testid="what-if-result"]', { timeout: 15000 });
+  const whatIfTypes = await page.locator('[data-testid="what-if-action-type"] option').evaluateAll((opts) => opts.map((opt) => ({ label: (opt.textContent || "").trim(), value: opt.value })));
+  record("what-if-six-actions", whatIfTypes.length === 6 && whatIfTypes.some((opt) => opt.value === "PATCH_NODE_EXPLOITS"), whatIfTypes.map((opt) => opt.value).join(", "));
+  const whatIfDrawerText = await page.locator('[data-testid="what-if-drawer"]').innerText();
+  record("what-if-drawer-clean", !/Stateless in-memory|Lưu kịch bản|không lưu kịch bản/i.test(whatIfDrawerText) && whatIfDrawerText.includes("Mô phỏng tạm thời"), "no internal jargon/long footer");
+  await page.click('[data-testid="remediation-plan-button"]');
+  await page.waitForSelector('[data-testid="remediation-plan"]', { timeout: 20000 });
+  const planState = await page.evaluate(() => ({
+    text: document.querySelector('[data-testid="remediation-plan"]')?.innerText || "",
+    steps: document.querySelectorAll('[data-testid^="remediation-step-"]').length,
+    applyDisabled: document.querySelector('[data-testid="remediation-apply"]')?.disabled,
+  }));
+  record(
+    "remediation-plan-ui",
+    planState.text.includes("giảm 100%") &&
+      planState.steps >= 1 &&
+      planState.steps <= 5 &&
+      planState.text.includes("Thấp") &&
+      planState.text.includes("Trung bình") &&
+      planState.text.includes("Giảm cộng dồn 75%") &&
+      planState.text.includes("Giảm cộng dồn 100%") &&
+      planState.applyDisabled === false,
+    `steps=${planState.steps} text=${planState.text.replace(/\s+/g, " ").slice(0, 240)}`,
+  );
+  await clearToasts(page);
+  await shot(page, "what-if-remediation-plan");
+  await page.click('[data-testid="remediation-apply"]');
+  await page.waitForSelector('[data-testid="what-if-result"]', { timeout: 20000 });
   const whatIfBefore = Number(await page.locator('[data-testid="what-if-paths-before"]').innerText());
   const whatIfAfter = Number(await page.locator('[data-testid="what-if-paths-after"]').innerText());
   const whatIfMsg = await page.locator('[data-testid="what-if-message"]').innerText();
   const overlayCount = await page.locator('[data-what-if-eliminated="true"]').count();
-  record("what-if-simulation-result", whatIfBefore === 7 && whatIfAfter < whatIfBefore && whatIfMsg.includes("triệt tiêu"), `paths ${whatIfBefore} → ${whatIfAfter}; ${whatIfMsg}`);
+  record("remediation-apply-what-if-result", whatIfBefore === 4 && whatIfAfter === 0 && whatIfMsg.includes("triệt tiêu") && overlayCount > 0, `paths ${whatIfBefore} → ${whatIfAfter}; overlay=${overlayCount}; ${whatIfMsg}`);
   record("what-if-dashed-green-eliminated-overlay", overlayCount > 0, `data-what-if-eliminated=${overlayCount}`);
-  await shot(page, "what-if-drawer");
+  await shot(page, "what-if-plan-result");
   const whatIfJsonPath = path.join(SHOT_DIR, "what-if-result.json");
   const whatIfDownload = await downloadByClick(page, () => page.click('[data-testid="what-if-export-json"]'), whatIfJsonPath);
   const whatIfJson = JSON.parse(readFileSync(whatIfJsonPath, "utf8"));
-  record("what-if-export-json-client", whatIfDownload.size > 100 && whatIfJson.result?.paths_before === whatIfBefore && whatIfJson.actions?.length === 1, `size=${whatIfDownload.size}`);
+  record("what-if-export-json-client", whatIfDownload.size > 100 && whatIfJson.result?.paths_before === whatIfBefore && whatIfJson.actions?.length === 2, `size=${whatIfDownload.size} actions=${whatIfJson.actions?.length}`);
   await page.locator('[data-testid="what-if-drawer"]').getByRole("button", { name: "Đóng", exact: true }).click();
   await page.waitForSelector('[data-testid="what-if-drawer"]', { state: "detached", timeout: 5000 });
   await page.waitForSelector('[data-testid="what-if-result-banner"]', { timeout: 5000 });
+  const bannerRect = await page.locator('[data-testid="what-if-result-banner"]').boundingBox();
+  const legendRect = await page.locator('[data-testid="diagram-legend"]').boundingBox();
+  const bannerOverlapsLegend = Boolean(
+    bannerRect &&
+      legendRect &&
+      bannerRect.x < legendRect.x + legendRect.width &&
+      bannerRect.x + bannerRect.width > legendRect.x &&
+      bannerRect.y < legendRect.y + legendRect.height &&
+      bannerRect.y + bannerRect.height > legendRect.y,
+  );
+  record("what-if-banner-not-overlap-legend", bannerRect !== null && legendRect !== null && !bannerOverlapsLegend, `banner=${JSON.stringify(bannerRect)} legend=${JSON.stringify(legendRect)}`);
   await shot(page, "dfd-what-if-eliminated-paths");
   record("what-if-canvas-banner", (await page.locator('[data-testid="what-if-result-banner"]').innerText()).includes("Nét đứt xanh"), "banner + dashed green");
   await page.click('[data-testid="what-if-clear-result-banner"]');
@@ -603,7 +785,41 @@ try {
       !/.docx|python-docx/i.test(overviewText),
     `disclaimer="${disclaimer.trim()}" groups=${groupCount} levels=${levelCount}`,
   );
+  await clearToasts(page);
   await shot(page, "overview-tcvn");
+  let scrollCheck = await page.evaluate(() => {
+    const main = document.querySelector('[data-testid="app-main"]');
+    const sidebar = document.querySelector('[data-testid="sidebar"]');
+    if (!main || !sidebar) return null;
+    const before = sidebar.getBoundingClientRect();
+    main.scrollTop = 500;
+    const after = sidebar.getBoundingClientRect();
+    return { scrollTop: main.scrollTop, maxScroll: main.scrollHeight - main.clientHeight, shiftX: after.left - before.left, shiftY: after.top - before.top, width: after.width };
+  });
+  if (!scrollCheck || scrollCheck.scrollTop === 0) {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.waitForTimeout(450);
+    scrollCheck = await page.evaluate(() => {
+      const main = document.querySelector('[data-testid="app-main"]');
+      const sidebar = document.querySelector('[data-testid="sidebar"]');
+      if (!main || !sidebar) return null;
+      const before = sidebar.getBoundingClientRect();
+      main.scrollTop = 500;
+      const after = sidebar.getBoundingClientRect();
+      return { scrollTop: main.scrollTop, maxScroll: main.scrollHeight - main.clientHeight, shiftX: after.left - before.left, shiftY: after.top - before.top, width: after.width };
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(450);
+  }
+  await page.evaluate(() => {
+    const main = document.querySelector('[data-testid="app-main"]');
+    if (main) main.scrollTop = 0;
+  });
+  record(
+    "sidebar-fixed-while-main-scrolls",
+    Boolean(scrollCheck && scrollCheck.scrollTop > 0 && scrollCheck.shiftX === 0 && scrollCheck.shiftY === 0 && Math.round(scrollCheck.width) === 228),
+    JSON.stringify(scrollCheck),
+  );
   await page.click('[data-testid="overview-export-menu"]');
   await page.waitForSelector('[data-testid="export-menu"]');
   const xlsxPath = path.join(SHOT_DIR, "evat-report.xlsx");
@@ -699,15 +915,37 @@ try {
   record("admin-project-403", adminProjects.detail?.code === "PLATFORM_ADMIN_NO_PROJECT_ACCESS", adminProjects.detail?.code || "");
   await logout(page);
 
-  note("8. Temp project: manual override 3 actions (Crown / Boundary / Merge) + screenshots");
+  note("8. Temp project: node drawer findings-first + manual override accordion (Crown / Boundary / Merge) + screenshots");
   await login(page, "lead");
   evidenceSnapshotBefore = evidenceFiles();
   await page.goto(`${BASE}/#/projects/${tempProjectId}/diagram`, { waitUntil: "domcontentloaded" });
-  await waitDiagramReady(page, { minNodes: 20 });
-  await page.locator('[data-node-id][data-node-label="WEB-01"]').click();
+  await waitDiagramReady(page, { minNodes: 8 });
+  await page.locator('[data-node-id][data-node-label="WEB-01"]').first().click();
   await page.waitForSelector('[data-testid="node-drawer"]', { timeout: 5000 });
+  const drawerLayout = await page.evaluate(() => {
+    const drawer = document.querySelector('[data-testid="node-drawer"]');
+    const findings = drawer?.querySelector('[data-testid="node-findings-section"]');
+    const accordion = drawer?.querySelector('[data-testid="node-override-accordion"]');
+    const panel = drawer?.querySelector('[data-testid="graph-override-panel"]');
+    const text = drawer?.innerText || "";
+    return {
+      findingsBeforeAccordion: Boolean(findings && accordion && (findings.compareDocumentPosition(accordion) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      panelInitiallyHidden: !panel,
+      noInternalTerms: !/MANUAL OVERRIDE|re-ingest/i.test(text),
+      text: text.slice(0, 180),
+    };
+  });
+  record(
+    "node-drawer-findings-before-override",
+    drawerLayout.findingsBeforeAccordion && drawerLayout.panelInitiallyHidden && drawerLayout.noInternalTerms,
+    JSON.stringify(drawerLayout),
+  );
+  await clearToasts(page);
+  await shot(page, "node-drawer-collapsed-override");
+  await page.click('[data-testid="node-override-toggle"]');
   await page.waitForSelector('[data-testid="graph-override-panel"]', { timeout: 5000 });
-  await page.waitForTimeout(450);
+  record("node-override-accordion-open", await page.locator('[data-testid="graph-override-panel"]').isVisible(), "accordion opens manually");
+  await page.waitForTimeout(350);
   await clearToasts(page);
   await shot(page, "manual-override-panel");
   const crownButton = page.locator('[data-testid="override-crown-toggle"]');
@@ -737,7 +975,7 @@ try {
   await page.waitForSelector('[data-testid="evat-toast"]:has-text("Đã gộp thành phần")', { timeout: 10000 });
   await page.waitForSelector('[data-testid="node-drawer"]', { state: "detached", timeout: 10000 });
   record("manual-override-merge-node", true, "merged WEB-01 into selected target");
-  await waitDiagramReady(page, { minNodes: 10 });
+  await waitDiagramReady(page, { minNodes: 5 });
 
   note("9. Temp project: bulk verification + floating bar + audit");
   await page.click('[data-testid="nav-verifications"]');
@@ -832,9 +1070,11 @@ try {
   await logout(page);
   await login(page, "dev");
   await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
-  await waitDiagramReady(page, { minNodes: 20 });
+  await waitDiagramReady(page, { minNodes: 8 });
   await page.locator("[data-node-id]").first().click();
   await page.waitForSelector('[data-testid="node-drawer"]', { timeout: 5000 });
+  await page.click('[data-testid="node-override-toggle"]');
+  await page.waitForSelector('[data-testid="graph-override-panel"]', { timeout: 5000 });
   const devPanelText = await page.locator('[data-testid="graph-override-panel"]').innerText();
   const crownDisabled = await page.locator('[data-testid="override-crown-toggle"]').isDisabled();
   record("dev-readonly-override-panel", devPanelText.includes("chỉ được xem dữ liệu") && crownDisabled, "override controls disabled for DEV_INFRA");
@@ -852,6 +1092,7 @@ try {
   record("dev-readonly-api-403", devWrite.detail?.code === "READ_ONLY_ROLE", devWrite.detail?.code || "");
 
   note("14. Runtime hygiene checks");
+  record("elk-web-worker-used", workerUrls.some((url) => url.includes("elkWorker") || url.startsWith("blob:")), workerUrls.slice(0, 3).join(" | ") || "no worker captured");
   record("console-errors", issues.console.length === 0, issues.console.slice(0, 5).join(" | "));
   record("page-errors", issues.pageErrors.length === 0, issues.pageErrors.slice(0, 5).join(" | "));
   record("http-errors", issues.badResponses.length === 0, issues.badResponses.slice(0, 8).join(" | "));

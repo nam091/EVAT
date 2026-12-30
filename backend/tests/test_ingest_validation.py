@@ -563,7 +563,7 @@ def test_full_sample_ingest_is_deterministic(client):
     assert any("public-gateway" in p["display_narrative"] and "postgres" in p["display_narrative"] for p in g1["attack_paths"]["paths"])
     assert any("web-01" in p["display_narrative"].lower() and "DOMAIN ADMINS" in p["display_narrative"] for p in g1["attack_paths"]["paths"])
     assert any(c["label"] == "Web Server ×3" for c in g1["nodes"])
-    assert any(c["label"] == "Core API ×2" for c in g1["nodes"])
+    assert any(c["label"] == "Core API ×4" for c in g1["nodes"])
     web01 = next(c for c in g1["nodes"] if c["label"].lower() == "web-01")
     assert "CRITICAL_CVE" in web01["outlier_reasons"] and web01["member_count"] == 1
     # Re-run analysis: identical structure.

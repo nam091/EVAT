@@ -102,7 +102,7 @@ export function fitToView(
   bounds: GraphBounds,
   options: FitToViewOptions = {},
 ): FitToViewResult {
-  const padding = Math.max(20, options.padding ?? 24);
+  const padding = Math.max(12, options.padding ?? 20);
   const minAutoZoom = Math.max(0.01, options.minAutoZoom ?? 0.25);
   const maxAutoZoom = Math.max(minAutoZoom, options.maxAutoZoom ?? 1);
   const graphWidth = Math.max(bounds.width, 1);
@@ -167,6 +167,7 @@ export interface ResolveEdgeLabelOptions {
   labelHeight?: number;
   gap?: number;
   maxPerpendicularSteps?: number;
+  maxDisplacement?: number;
   tSteps?: number;
   measureLabelWidth?: (label: string) => number;
   bounds?: Pick<GraphBounds, "minX" | "minY" | "maxX" | "maxY">;
@@ -231,6 +232,7 @@ function generateCandidates(
   gap: number,
   tSteps: number,
   maxPerpendicularSteps: number,
+  maxDisplacement: number,
   bounds?: ResolveEdgeLabelOptions["bounds"],
 ): LabelCandidate[] {
   const segments: {
@@ -312,6 +314,7 @@ function generateCandidates(
     const offsets: number[] = [0];
     for (let step = 1; step <= maxPerpendicularSteps; step += 1) {
       const magnitude = baseOffset * (step - 0.5) + gap * step;
+      if (magnitude > maxDisplacement) break;
       offsets.push(magnitude, -magnitude);
     }
 
@@ -358,6 +361,7 @@ export function resolveEdgeLabelPositions(
   const gap = Math.max(6, options.gap ?? 6);
   const tSteps = Math.max(3, options.tSteps ?? 11);
   const maxPerpendicularSteps = Math.max(1, options.maxPerpendicularSteps ?? 10);
+  const maxDisplacement = Math.max(12, options.maxDisplacement ?? 48);
   const measure = options.measureLabelWidth ?? defaultMeasureLabelWidth;
   const bounds = options.bounds;
   const frames = options.frames ?? [];
@@ -459,10 +463,10 @@ export function resolveEdgeLabelPositions(
             (candidate.labelOverlaps < incumbent.labelOverlaps ||
               (candidate.labelOverlaps === incumbent.labelOverlaps && candidate.cost < incumbent.cost)))));
 
-    let best = evaluate(generateCandidates(edge, width, height, gap, tSteps, maxPerpendicularSteps, bounds));
+    let best = evaluate(generateCandidates(edge, width, height, gap, tSteps, maxPerpendicularSteps, maxDisplacement, bounds));
     if (best && (best.frameOverlaps > 0 || best.nodeOverlaps > 0 || best.labelOverlaps > 0)) {
       const expanded = evaluate(
-        generateCandidates(edge, width, height, gap, Math.max(15, tSteps * 2), Math.max(20, maxPerpendicularSteps * 2), bounds),
+        generateCandidates(edge, width, height, gap, Math.max(15, tSteps * 2), Math.max(20, maxPerpendicularSteps * 2), maxDisplacement, bounds),
       );
       if (expanded && isBetter(expanded, best)) {
         best = expanded;

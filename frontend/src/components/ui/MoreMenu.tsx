@@ -10,6 +10,7 @@ export interface MenuItem {
   disabled?: boolean;
   hint?: string;
   dividerBefore?: boolean;
+  testId?: string;
 }
 
 interface MoreMenuProps {
@@ -76,6 +77,7 @@ export function MoreMenu({ items, label = "Thao tác khác", align = "right", cl
               <button
                 type="button"
                 role="menuitem"
+                data-testid={item.testId}
                 disabled={item.disabled}
                 onClick={() => {
                   setOpen(false);

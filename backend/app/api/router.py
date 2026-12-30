@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.api.routes import (
     admin,
+    architecture,
     auth,
     evidences,
     exports,
@@ -32,3 +33,4 @@ api_router.include_router(what_if.router)
 api_router.include_router(evidences.router)
 api_router.include_router(knowledge.router)
 api_router.include_router(admin.router)
+api_router.include_router(architecture.router)

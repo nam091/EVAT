@@ -1,6 +1,6 @@
 # EVAT — Kiến trúc hệ thống
 
-Tài liệu này mô tả kiến trúc kỹ thuật của **EVAT v2.1.0** — nền tảng VA-First dựa trên bằng chứng, xây dựng mới từ đặc tả SAC v2 và cập nhật theo ADDENDUM ngày 2026-12-29 (giữ nền VA-First; bổ sung Host Audit, parser mạng doanh nghiệp, bằng chứng đính kèm, bulk verification, What-If không lưu CSDL, Manual Override 3 thao tác, TCVN 11930 tham chiếu sơ bộ, kho tri thức nội bộ, export `.xlsx`/JSON/Draw.io; bỏ Attack Tree, lưu What-If vào DB và Word `.docx`; siết Fix 1–5).
+Tài liệu này mô tả kiến trúc kỹ thuật của **EVAT v2.2.0** — nền tảng VA-First dựa trên bằng chứng, xây dựng mới từ đặc tả SAC v2 và cập nhật theo ADDENDUM ngày 2026-12-29 (giữ nền VA-First; bổ sung Host Audit, parser mạng doanh nghiệp, bằng chứng đính kèm, bulk verification, What-If không lưu CSDL, Manual Override 3 thao tác, TCVN 11930 tham chiếu sơ bộ, kho tri thức nội bộ, export `.xlsx`/JSON/Draw.io; bỏ Attack Tree, lưu What-If vào DB và Word `.docx`; siết Fix 1–5).
 
 ## 1. Mục tiêu & bất biến
 
@@ -19,7 +19,7 @@ flowchart TB
   subgraph Browser
     SPA["React SPA<br/>Hash router · Zustand · SVG Canvas<br/>elkjs + Inter bundled<br/>features: what-if · evidence · graph-override · bulk-verify · tcvn · export"]
   end
-  subgraph Server["FastAPI v2.1.0 (uvicorn)"]
+  subgraph Server["FastAPI v2.2.0 (uvicorn)"]
     MW["Security headers / CSP<br/>CORS / Error handlers"]
     AUTH["auth + deps<br/>JWT · RBAC · RLS context"]
     subgraph Routes
@@ -50,7 +50,9 @@ flowchart TB
       E5["acl (ordered first-match + LPM)"]
       E6["attack_simulator (Fix 1 flow_pair)"]
       E7["verification (residual matrix, Fix 4)"]
-      E8["what_if (in-memory, 5 actions)"]
+      E8["what_if (in-memory, 6 actions)"]
+      E10["remediation_planner (greedy ≤5 bước)"]
+      E11["dfd_overview (Level 0 + complex blocks)"]
       E9["tcvn_mapper (disclaimer)"]
     end
     subgraph Ingestors
@@ -72,10 +74,11 @@ flowchart TB
 - Backend vào từ `backend/app/main.py`: middleware security headers (CSP, X-Frame-Options, Referrer-Policy, Permissions-Policy, Cache-Control cho `/api`), CORS, exception handlers thống nhất `{"detail": {"code", "message", "details?"}}`, router prefix `/api/v1`.
 - Khi `EVAT_SERVE_FRONTEND=true`, backend mount `/assets` và phục vụ SPA fallback cho mọi đường dẫn không phải `/api`.
 - Trong Docker, Nginx phục vụ SPA và proxy `/api/` tới `backend:8000`; CSP và security headers được áp ở cả Nginx và backend.
-- **Module hóa v2.1.0**:
+- **Module hóa v2.2.0**:
   - Ingestor registry: `app/ingestors/registry.py` đăng ký `detect/ingest`, `builtins.py` gom các nguồn; `network.py` là facade mỏng trỏ vào package `app/ingestors/network/`; `host_audit.py` tách riêng.
-  - Engine thuần: `what_if.py` (không chạm DB), `tcvn_mapper.py`; các service gọi engine và tự lo audit/persistence.
-  - Service/route riêng: `evidences`, `graph_override`, `what_if`, `knowledge`, `bulk_verification`, `tcvn`, `exporters`.
+  - Engine thuần: `attack_simulator.py` (Exploitable Pivot + `topology_status`), `remediation_planner.py` (greedy tối đa 5 bước, không `BLOCK_NODE`), `dfd_overview.py` (Level 0 frameless + complex block), `what_if.py` (6 hành động, không chạm DB), `tcvn_mapper.py`; các service gọi engine và tự lo audit/persistence.
+  - Service/route riêng: `evidences`, `graph_override`, `what_if` (gồm `remediation-plan`), `architecture` (sample + extraction prompt), `knowledge`, `bulk_verification`, `tcvn`, `exporters`.
+  - Schema `evat.arch.v1`: `app/knowledge/evat-arch-v1.schema.json` (JSON Schema Draft 2020-12, không `$schema`/`$id` mạng ngoài), `evat-arch-v1.sample.yaml`, `evat-arch-v1.extraction-prompt.txt`; `ingestors/architecture.py` validate schema + semantic, trả `422 ARCHITECTURE_SCHEMA_INVALID` kèm `details`, sinh warning `EXTRACTED_DATA_NEEDS_CONFIRMATION` cho dữ liệu trích xuất và vẫn nhận YAML legacy `nodes`/`edges`.
   - Frontend feature modules: `src/features/{what-if,evidence,graph-override,bulk-verify,tcvn,export}`; các page chỉ compose.
 
 ## 3. Mô hình dữ liệu & RLS
@@ -238,13 +241,20 @@ Quy tắc bổ sung:
   - `findings.new`: có trong hiện tại, không có trong baseline;
   - `findings.still_open`: còn cả hai (kèm `severity_changed` nếu residual thay đổi);
   - `paths.blocked / still_open / new`.
-- **KPI 3 lớp**: `summary` (rủi ro gốc → trạng thái xác minh → rủi ro tồn dư, độ phủ, cảnh báo lateral, theo miền), `attack` (tổng đường, Crown Jewels, entry points, top paths, top choke points), `graph` (clusters, raw nodes/edges, layers, outliers, crown jewels), `snapshots`.
+- **KPI 3 lớp**: `summary` (rủi ro gốc → trạng thái xác minh → rủi ro tồn dư, độ phủ, cảnh báo lateral, theo miền), `attack` (tổng đường, Crown Jewels, entry points, top paths, top choke points, `topology_status`/`topology_insufficient_reasons`), `graph` (clusters, raw nodes/edges, layers, outliers, crown jewels), `snapshots`.
 - **Export** (`services/export_service.py` + `services/exporters/`):
   - JSON chuẩn hóa 3 lớp (`json_exporter.py`): project, summary, findings, attack_paths, stride_matrix, tcvn_11930_summary, `tcvn_disclaimer`, mappings.
-  - Excel `.xlsx` (`excel_exporter.py`, openpyxl) đúng **6 sheet**: `Tổng quan`, `Bảng 3 lớp`, `Đường tấn công`, `STRIDE`, `06_TCVN_11930_Summary`, `07_Attack_Paths_Choke_Points`; sheet Tổng quan + 06 có disclaimer; `Bảng 3 lớp` có 2 DataValidation (trạng thái xác minh, kiểm soát bù) và conditional formatting CRITICAL `#8B0000`; không xuất UUID thô, không chuỗi `% tuân thủ TCVN 11930`.
+  - Excel `.xlsx` (`excel_exporter.py`, openpyxl) đúng **5 sheet**: `Tổng quan`, `Bảng 3 lớp`, `Đường tấn công & Choke Point`, `STRIDE`, `TCVN 11930 (Sơ bộ)`; sheet Tổng quan + TCVN có disclaimer; `Bảng 3 lớp` có 2 DataValidation (trạng thái xác minh, kiểm soát bù), conditional formatting **chỉ** trên `G2:G{max_row}` (Mức gốc) và `M2:M{max_row}` (Mức tồn dư), không tô cột H (CVSS), CRITICAL `#8B0000`; `HOST_AUDIT` → `Kiểm tra cấu hình host`; cấp TCVN `Cấp 1..Cấp 5`; không xuất UUID thô, không chuỗi `% tuân thủ TCVN 11930`.
   - Draw.io XML offline (`drawio_exporter.py`).
   - Ở client: SVG/PNG sắc nét từ canvas hiện tại (chế độ `Thu gọn báo cáo`), tải trực tiếp không qua dịch vụ ngoài.
   - **Không có** xuất Word `.docx`/`python-docx` theo ADDENDUM. UI gom các định dạng vào dropdown `Xuất dữ liệu` (Excel, JSON, Draw.io) ở Overview/Verifications; What-If xuất JSON riêng phía client.
+
+## 7.1. Exploitable Pivot, Topology Status & Remediation Planner (v2.2.0)
+
+- **Exploitable Pivot**: node chỉ được dùng làm bàn đạp khi không phải `TRANSIT_KINDS` (External/Firewall/Router/Switch/Zone/Network/Ingress/Service/Namespace/Node/Domain/OU/Group), không phải Crown Jewel, và có ít nhất một finding active chưa loại trừ với residual `HIGH`/`CRITICAL` hoặc cờ cấu trúc trong `PIVOT_EXPLOIT_FLAGS` (`rce`, `auth_bypass`, `priv_esc`, `critical_cve`, `dcsync`, `cleartext_secret`, `privileged`, `host_network`, `exposed_admin_port`). Finding `MEDIUM` (ví dụ TLS 1.0) **không** đủ để pivot; node có cờ cấu trúc không có finding được gắn synthetic `PIVOT_FLAG`. Mỗi node/step có `exploitable_count`; narrative raw/display gắn `[CVE-… +N]` khi node có nhiều lỗ hổng khai thác.
+- **Topology status**: `simulate_attack_paths` trả `topology_status` (`OK`/`INSUFFICIENT_TOPOLOGY`) và lý do (`NO_EXTERNAL_ENTRY`, `NO_CROWN_JEWEL`, `NO_FLOW_EDGES`); KPI/What-If/Planner đều mang trạng thái này; UI hiển thị đúng câu `"Chưa đủ dữ liệu topology để mô phỏng đường tấn công"` thay vì 0 đường.
+- **Remediation Planner** (`engines/remediation_planner.py`): greedy tất định tối đa 5 bước, chọn candidate có `marginal_paths_eliminated / effort_weight` cao nhất (`LOW=1`, `MEDIUM=2`, `HIGH=3`; nhãn `Thấp`/`Trung bình`/`Cao`), hòa điểm theo action order/key. Candidate chỉ gồm `BLOCK_EDGE` (AD `ADMIN_TO`/`DCSYNC`/`GENERIC_ALL` hoặc rule WAN mở cổng quản trị), `PATCH_NODE_EXPLOITS` (gom toàn bộ finding active trên node/cluster, xóa cờ pivot khỏi node attributes), `PATCH_CVE`, `APPLY_CONTROL` (`K8S_NETWORK_POLICY`/`SEGMENTATION` giữa 2 Trust Boundary). Không bao giờ sinh `BLOCK_NODE` và bỏ qua node transit/crown. API `POST /projects/{id}/simulate/remediation-plan` stateless; UI hiển thị bước + `% giảm cộng dồn` + nút `Áp vào mô phỏng`.
+- **Schema `evat.arch.v1`**: xem `docs/API.md` mục 2; `jsonschema==4.23.0` validate Draft 2020-12 + semantic trong `ingestors/architecture.py`; `source_mode` batch lưu `origin`; flow `MANUAL_VERIFIED` được giữ provenance; cảnh báo `EXTRACTED_DATA_NEEDS_CONFIRMATION` với message `"Dữ liệu trích xuất từ sơ đồ — cần xác nhận thực tế"`.
 
 ## 8. Frontend
 
@@ -252,10 +262,10 @@ Quy tắc bổ sung:
 
 - Hash router nhẹ (`src/lib/router.ts`): `#/login`, `#/projects`, `#/projects/{id}/{ingest|diagram|stride|verifications|overview}`, `#/admin`; bảo vệ route theo token + role; `ProjectGate` xử lý trạng thái dự án và quyền.
 - Zustand stores: `auth` (token + user + flags), `project` (dự án hiện tại), `theme` (light/dark lưu localStorage, tôn trọng `prefers-color-scheme`), `toast` (góc dưới phải, tự ẩn).
-- `AppShell`: sidebar trái gồm logo EVAT, thẻ dự án hiện tại, 5 menu nghiệp vụ, mục **Quản trị** ở góc dưới, nút đổi theme và đăng xuất.
-- **Feature modules v2.1.0**:
+- `AppShell`: khóa layout `h-screen`, sidebar trái 228px cố định (không dịch khi cuộn main), logo 1 dòng `EVAT` + badge `v2.2`, dropdown chọn dự án phẳng, 5 menu nghiệp vụ, chân sidebar hiển thị tên + vai trò rút gọn (không lặp), nút đổi theme và đăng xuất.
+- **Feature modules v2.2.0**:
   - `features/evidence/EvidencePanel.tsx`: upload kéo-thả/chọn tệp, validate 10 MB, thumbnail qua blob có auth, lightbox, tải xuống, xóa có xác nhận; dùng chung cho finding (`findingRefId`) và STRIDE (`strideAssessmentId`).
-  - `features/what-if/WhatIfDrawer.tsx`: 5 loại hành động, kết quả trước/sau, danh sách đường bị triệt tiêu, cảnh báo bypass, xuất JSON client.
+  - `features/what-if/WhatIfDrawer.tsx`: 6 loại hành động (gồm `PATCH_NODE_EXPLOITS`), nút `Đề xuất lộ trình tối ưu` + bước/nhãn nỗ lực `% giảm cộng dồn` + `Áp vào mô phỏng`, kết quả trước/sau, danh sách đường bị triệt tiêu, cảnh báo bypass, xuất JSON client.
   - `features/graph-override/GraphOverridePanel.tsx`: đúng 3 thao tác Crown Jewel, Trust Boundary/Zone, Merge node; hiển thị read-only cho `DEV_INFRA`/`FINALIZED`.
   - `features/bulk-verify/BulkVerifyBar.tsx`: floating bar + modal all-or-nothing, chọn tất cả cùng CVE, hiển thị kết quả trước khi đóng và xóa chọn.
   - `features/tcvn/TcvnCard.tsx`: 4 nhóm + 5 cấp độ + disclaimer bắt buộc.
@@ -265,27 +275,29 @@ Quy tắc bổ sung:
 - UI primitives tự viết (`Button`, `Card`, `Badge`, `Modal`, `Drawer`, `Select`, `MoreMenu`, `Tabs`, `ToastHost`, `States`) — không phụ thuộc UI library ngoài; icon `lucide-react` bundle offline.
 - Theme `src/styles/theme.css`: biến CSS cho Light/Dark theo Flat Slate + Blue, thang màu severity (`CRITICAL #8B0000`, HIGH, MEDIUM, LOW, INFO, NONE) đồng bộ UI/đồ thị/Excel, typography Inter bundle.
 
-### 8.2. Canvas DFD & Fix 5
+### 8.2. Canvas DFD 2 tầng, Focus, ELK Web Worker & Fix 5
 
-Pipeline trong `src/lib/diagram/layout.ts` + `elkGeometry.ts`:
+Pipeline trong `src/lib/diagram/layout.ts` + `elkGeometry.ts` + `elkWorker.ts`:
 
-1. **Frame packing**: nhóm node theo `trust_boundary` thành frame; xếp shelf gọn theo vùng (CORP/AD, APP/K8s, DATA, DMZ, External, Perimeter, default, kube-system…), kích thước node đo theo text thực tế (`measureAdaptiveNodeBox`, min 200/max 276, cao 68) để không tràn chữ.
-2. **ELK ordering**: dùng `elkjs` bundled (`elk.bundled.js`) để tối ưu thứ tự node trong từng frame; tái sử dụng helper `elkGeometry.ts` (`fitToView`, `resolveEdgeLabelPositions`, đo text).
-3. **Orthogonal grid A\* router**: định tuyến cạnh theo lưới trực giao, tránh node/frame; cổng ra/vào theo cạnh node; đoạn stem tối thiểu; cấm cạnh cắt node hoặc cắt frame không hợp lệ; gộp cạnh trùng và nhãn cạnh đặt tại vị trí tối ưu.
-4. **Fix 5 — Label placement & frame header**:
+1. **DFD 2 tầng**: `dfd_overview.py` gom khối phức hợp khi `>=4` cluster con hoặc `>=2` cluster có luồng nội bộ (`cx:<hash>`, `is_complex`, `cluster_ids`, `child_cluster_count`, `member_count`, `attack_path_count`); Level 0 trả `level0.nodes/edges/boundaries` với `frameless: true`, chỉ giữ cạnh cắt khối đã aggregate; Level 1 là cluster graph có `boundary_stubs` khi mở sơ đồ con. Client chỉ cho drill-down ở Level 0 standard không Focus; subdiagram phức hợp dựng client-side từ `cluster_ids`, subdiagram cluster lấy API.
+2. **Frame packing & Level 0**: nhóm node theo `trust_boundary` thành frame (Level 1) hoặc một root frameless (Level 0); xếp shelf gọn theo vùng, kích thước node đo theo text thực tế (`measureNodeBox`, min 200/max 276, cao 68, đủ chỗ meta khối phức hợp `N thành phần · M đường tấn công`).
+3. **ELK Web Worker**: `elkWorker.ts` chạy `elkjs` bundled trong Web Worker, gắn `requestId` để bỏ kết quả cũ khi đổi mode/filter/Focus; `layout.ts` abort signal + fallback đồng bộ khi `Worker` không khả dụng (vitest/SSR). CSP có `worker-src 'self' blob:` ở cả backend và Nginx.
+4. **Focus**: popover `Lọc ▾` chọn Crown Jewel (giữ node trên path tới Crown + hàng xóm 1-hop + cùng Trust Boundary) hoặc Trust Boundary (giữ toàn bộ node trong zone + node đầu kia của luồng cắt biên); pill `Đang lọc: <label> (<x>/<y> khối) ×`; mode `Attack Path` chỉ giữ cluster trên đường tấn công; xuất SVG/PNG dùng đúng layout đang xem.
+5. **Orthogonal grid A\* router**: định tuyến cạnh theo lưới trực giao, tránh node/frame với vùng đệm stem; cổng ra/vào theo cạnh node; đoạn stem tối thiểu 16px; cấm cạnh cắt node hoặc cắt frame không hợp lệ; gộp cạnh trùng và nhãn cạnh đặt tại vị trí tối ưu.
+6. **Fix 5 — Label placement & frame header**:
    - Frame có `headerMinWidth = titleWidth + badgeWidth + 24px` (tối thiểu đủ chỗ cho tiêu đề + badge số khối, không chồng lấn).
    - `resolveEdgeLabelPositions` nhận thêm danh sách `frames` và vùng cấm (`EdgeLabelFrame` gồm header + viền frame); nhãn cạnh không được giao với header/viền frame hoặc vượt ra ngoài mà không có khoảng đệm 6px.
-   - Nhãn cạnh/nhãn cổng (`Local Admin`, `TCP/443`, `[Inferred]`…) đặt theo thứ tự ưu tiên tránh chồng lấn node/nhãn khác; kiểm tra `labelsAboveNodes=true`.
-5. **Fit to view**: zoom mặc định ≥ 70% (bộ mẫu đạt ~84% ở 1440px), có nút `Vừa khung`, zoom ±, pan; viewport không cắt node (`clippedNodesViewport=0`).
-6. **Modes**: `DFD Chuẩn`, `Attack Path` (highlight node/cạnh trên đường tấn công, làm mờ phần còn lại), `Thu gọn báo cáo` (ẩn nhãn phụ, giãn cách gọn cho báo cáo). Không có Attack Tree.
-7. **Tương tác**: hover làm nổi hàng xóm; click node/edge mở drawer; double-click khối gom mở subdiagram; toggle 3 lớp `Mạng`, `App/K8s`, `AD`; nút `What-If` mở drawer mô phỏng; overlay nét đứt xanh cho phần tử bị loại bỏ; nút `...` gom chức năng phụ (lint, JSON, SVG/PNG/Draw.io, reset layout).
-8. **Export**: `export.ts` clone SVG hiện tại, nhúng style/biến màu, thêm nền, xuất SVG/PNG qua Blob URL (không dùng server ngoài); Draw.io lấy từ API.
+   - Nhãn cạnh/nhãn cổng (`Local Admin`, `TCP/443`, `[Inferred]`…) đặt theo thứ tự ưu tiên tránh chồng lấn node/nhãn khác; `maxDisplacement` giới hạn khoảng dịch chuyển; kiểm tra `labelsAboveNodes=true`.
+7. **Fit to view**: padding tối thiểu 12px, zoom mặc định ≥ 70% (demo đạt 91% ở 1440px, 79% ở 1280px), có nút `Vừa khung`, zoom ±, pan; viewport không cắt node (`clippedNodesViewport=0`).
+8. **Modes**: `Tổng quan` (Level 0 frameless), `Attack Path` (chỉ cluster trên đường tấn công), `Thu gọn` (view report backend). Không có Attack Tree.
+9. **Tương tác**: hover làm nổi hàng xóm (tự reset khi đổi layout); click node/edge mở drawer (findings/xác minh trên, accordion `Tùy chỉnh thủ công` đóng mặc định); nhấp đúp khối mở Level 1 có breadcrumb `Tổng quan / <Tên phân hệ>` + Boundary Stub (có delay 220ms cho click đơn khối); toggle 3 lớp `Mạng`, `App/K8s`, `AD` trong popover `Lọc ▾`; nút `What-If`; overlay nét đứt xanh không đè legend; nút `...` gom lint, JSON, SVG/PNG/Draw.io, reset layout.
+10. **Export**: `export.ts` clone SVG hiện tại, nhúng style/biến màu, thêm nền, xuất SVG/PNG qua Blob URL (không dùng server ngoài); Draw.io lấy từ API.
 
 ### 8.3. Kiểm chứng hình học tự động
 
 `scripts/verify_live.mjs` mở Chromium headless (Playwright), đăng nhập qua UI, thực hiện toàn bộ luồng và đo trực tiếp DOM SVG:
 
-- `dangling=0` (mọi cạnh có đủ điểm nối), `shortStems=0` (đoạn nối tối thiểu), `edgeNode=0` (cạnh không cắt node), `clippedPaths=0`, `clippedNodes=0` (node không vượt viewport), `textOverflow=0` (chữ không tràn khỏi node), `truncated=0` (không cắt chữ tên node), `labelNode=0`, `labelLabel=0` (nhãn không chồng nhau/không đè node), **`labelBoundaryBorderOverlap=0`** (nhãn không chạm header/viền frame), **`headerBadgeOverlap=0`**, **`frameMinWidthViolations=0`**, `labelsAboveNodes=true`, zoom ≥ ngưỡng từng breakpoint (1440/1280/1024).
+- `dangling=0` (mọi cạnh có đủ điểm nối), `shortStems=0` (đoạn nối tối thiểu), `edgeNode=0` (cạnh không cắt node), `clippedPaths=0`, `clippedNodes=0` (node không vượt viewport), `textOverflow=0` (chữ không tràn khỏi node), `truncated=0` (không cắt chữ tên node), `labelNode=0`, `labelLabel=0` (nhãn không chồng nhau/không đè node), **`labelBoundaryBorderOverlap=0`** (nhãn không chạm header/viền frame), **`headerBadgeOverlap=0`**, **`frameMinWidthViolations=0`**, `labelsAboveNodes=true`, zoom 1280 ≥ 70% (demo 79%), `headerSingleRow1280=true`, `sidebarShiftPx=0`; kiểm tra thêm ELK Web Worker `200` qua CSP `worker-src 'self' blob:`.
 - Script cũng kiểm tra CSP (không dùng `page.waitForFunction` mặc định vì CSP chặn eval; thay bằng polling DOM qua `page.evaluate`), không external request, không console/page/HTTP/request error; kiểm tra download `.xlsx`/`.json`/`.drawio`, xóa dự án tạm 0 bản ghi/0 tệp mồ côi, `DEV_INFRA` read-only, `PLATFORM_ADMIN` 403.
 
 ## 9. Bảo mật
@@ -296,7 +308,7 @@ Pipeline trong `src/lib/diagram/layout.ts` + `elkGeometry.ts`:
 - **Upload dữ liệu**: kiểm tra kích thước, zip-bomb, path traversal, file rỗng, Helm template thô; parser dùng `defusedxml`/`lxml` cấu hình an toàn; giới hạn kích thước trường dữ liệu.
 - **Upload bằng chứng**: 10 MB hard cap, allowlist phần mở rộng/MIME, magic bytes, UTF-8/JSON validation, tên tệp an toàn, lưu ngoài web root, phục vụ qua route có auth + RLS, SHA-256 ghi DB/header, audit upload/xóa.
 - **Sanitizer**: che secret trước khi lưu DB; không log secret; response không trả raw secret.
-- **HTTP headers**: CSP `default-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`; API `Cache-Control: no-store`.
+- **HTTP headers**: CSP `default-src 'self'; script-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`; API `Cache-Control: no-store`.
 - **Audit**: đăng nhập, tạo/cập nhật/xóa dự án, đổi trạng thái, nạp dữ liệu, xác minh (đơn lẻ + bulk), xóa xác minh, xác nhận/bỏ luồng, ghi chú STRIDE, upload/xóa bằng chứng, override/merge node, snapshot, cập nhật cấu hình/người dùng/kho tri thức.
 - **Kho tri thức**: upload JSON CVE→CWE giới hạn 2 MB / 5000 bản ghi, validate regex CVE/CWE, lưu theo tenant trong `knowledge_overrides` (RLS FORCE), audit `knowledge.override_updated`/`knowledge.override_deleted`; reset khôi phục bản mặc định đóng gói.
 
@@ -306,24 +318,25 @@ Pipeline trong `src/lib/diagram/layout.ts` + `elkGeometry.ts`:
 - **Air-gapped**: build image ở máy có registry, `docker save`/`load`; runtime không gọi ra ngoài. Không cần Internet cho trình duyệt.
 - **Cấu hình**: `.env.example` liệt kê biến (gồm `EVAT_EVIDENCE_DIR`); `EVAT_AUTO_MIGRATE=false` trong compose vì entrypoint đã chạy `alembic upgrade head`.
 - **Local dev**: backend uvicorn cổng 8090 + Vite cổng 5173 (proxy `/api`), hoặc build SPA và bật `EVAT_SERVE_FRONTEND=true` để phục vụ cùng cổng; đặt `EVAT_EVIDENCE_DIR` tới thư mục ghi được.
-- **Quan sát**: `/api/v1/health` trả trạng thái DB, số bảng FORCE RLS (10/10), cờ tính năng, phiên bản `2.1.0`; Admin → Tính năng & Sức khỏe hiển thị trực tiếp.
+- **Quan sát**: `/api/v1/health` trả trạng thái DB, số bảng FORCE RLS (10/10), cờ tính năng, phiên bản `2.2.0`; Admin → Tính năng & Sức khỏe hiển thị trực tiếp.
 
 ## 11. Kiểm thử
 
 | Tầng | Công cụ | Phạm vi |
 | --- | --- | --- |
-| Unit backend | pytest | Mapper STRIDE 3 tầng, ACL first-match/LPM/shadowing, entity resolver đa khóa + Fix 2, clustering/outlier, ma trận tồn dư + Fix 4, validation, sanitizer, parsers (Nessus/K8s/Network package/AD/Host Audit/Architecture), What-If 5 hành động + Fix 1, TCVN mapper, knowledge override, xuất Excel 6 sheet/JSON/Draw.io |
+| Unit backend | pytest | Mapper STRIDE 3 tầng, ACL first-match/LPM/shadowing, entity resolver đa khóa + Fix 2, clustering/outlier, ma trận tồn dư + Fix 4, validation, sanitizer, parsers (Nessus/K8s/Network package/AD/Host Audit/Architecture `evat.arch.v1` + legacy), Exploitable Pivot + `topology_status`, Remediation Planner (không `BLOCK_NODE`), What-If 6 hành động + Fix 1, TCVN mapper, knowledge override, xuất Excel 5 sheet/JSON/Draw.io |
 | Integration API | pytest + TestClient + Postgres thật | Luồng nạp → graph → stride → verification → bulk → evidence → feedback → snapshot/retest → export; Manual Override 3 thao tác + re-ingest; RBAC 4 vai trò; RLS 10/10 + `knowledge_overrides`; xóa sạch `DRAFT/TEST` (0 bản ghi + 0 tệp); append-only `FINALIZED`; blind rename SHA-256 |
 | Migration | Alembic + Postgres mới | `0001 → 0002` sạch: 10 bảng FORCE RLS + `knowledge_overrides`, cột mới, `evidence_attachments`, không `what_if_scenarios`, trigger append-only 10 bảng |
 | Frontend | tsc, vitest | Typecheck, helper format, layout hình học (Fix 5: headerMinWidth, label frame avoidance) |
-| E2E live | Playwright | **55 checks** qua UI thật: 4 tài khoản, nạp 6 nguồn, hình học sơ đồ 1440/1280/1024, What-If + overlay + JSON, TCVN disclaimer, STRIDE + evidence, bulk verification + audit, evidence upload/lightbox/delete, Manual Override 3 thao tác, xóa dự án 0 rows/0 orphan files, DEV_INFRA read-only, runtime hygiene |
+| E2E live | Playwright | **77 checks** qua UI thật: 4 tài khoản, nạp 6 nguồn + architecture sample/prompt/warning, Level 0 frameless + complex + Focus + Level 1 breadcrumb/stubs + export SVG/PNG, hình học 1440/1280/1024, zoom 1280 ≥ 70%, header 1 hàng, sidebar cố định khi cuộn, Remediation Planner + áp What-If 4 → 0 + overlay + JSON, What-If 6 hành động, TCVN disclaimer, STRIDE + evidence, bulk verification + audit, evidence upload/lightbox/delete, Manual Override trong accordion, xóa dự án 0 rows/0 orphan files, DEV_INFRA read-only, ELK worker qua CSP, runtime hygiene |
 | Docker | docker compose | Build + stack sạch healthy, health 10/10, upload evidence vào volume, tồn tại sau restart backend, xóa sạch khi xóa dự án |
 | Tĩnh | anti_hardcode_scan.py | 0 token dữ liệu mẫu, 0 eval/new Function, 0 URL/tài nguyên ngoài trong source + dist |
 
 ## 12. Quyết định thiết kế & giới hạn
 
 - **EVAT thay tên SAC**: thương hiệu, logo, tiêu đề ứng dụng và tiền tố biến môi trường `EVAT_`; logic nghiệp vụ giữ nguyên đặc tả SAC v2 + ADDENDUM v2.1.0.
-- **ADDENDUM v2.1.0**: bỏ Attack Tree, bỏ lưu What-If vào DB (chỉ engine in-memory + overlay + xuất JSON client), bỏ Word `.docx`, Manual Override giới hạn 3 thao tác; thêm Host Audit, parser mạng doanh nghiệp, evidence, bulk verification, TCVN disclaimer, knowledge override, export 6 sheet; siết Fix 1–5.
+- **ADDENDUM v2.1.0**: bỏ Attack Tree, bỏ lưu What-If vào DB (chỉ engine in-memory + overlay + xuất JSON client), bỏ Word `.docx`, Manual Override giới hạn 3 thao tác; thêm Host Audit, parser mạng doanh nghiệp, evidence, bulk verification, TCVN disclaimer, knowledge override; siết Fix 1–5.
+- **v2.2.0**: DFD 2 tầng (Level 0 frameless + complex block, Level 1 breadcrumb + Boundary Stub), Focus Crown Jewel/Trust Boundary, ELK Web Worker + CSP `worker-src`, Exploitable Pivot + `topology_status` + `INSUFFICIENT_TOPOLOGY`, Remediation Planner stateless tối đa 5 bước, schema `evat.arch.v1` + mẫu/prompt trích xuất, Excel 5 sheet với CF chỉ G/M, `HOST_AUDIT` label, TCVN `Cấp 1..5`, khử AI-slop giao diện (sidebar phẳng/header 1 hàng/accordion override/bỏ banner trùng).
 - **Giao diện**: dùng hash router để đơn giản hóa triển khai tĩnh/air-gapped, không cần cấu hình rewrite phức tạp; Nginx vẫn có SPA fallback.
 - **Canvas**: kết hợp frame packing tự viết + ELK ordering + orthogonal A* router thay vì để ELK tự vẽ toàn bộ, nhằm kiểm soát chặt khoảng cách/nhãn và đạt các kiểm chứng hình học (zoom ≥ 70%, không chồng lấn, không chạm viền/header frame) với dữ liệu mẫu dày.
 - **AI Advisory**: chỉ là lớp gợi ý câu hỏi/nháp khi có endpoint nội bộ; không có kết luận tự động; output luôn `UNVERIFIED`; mặc định tắt.

@@ -1,4 +1,4 @@
-# EVAT v2.1.0 — Tài liệu API
+# EVAT v2.2.0 — Tài liệu API
 
 - **Base URL**: `http://<host>:<port>/api/v1` (mặc định local `http://127.0.0.1:8090/api/v1`; Docker qua Nginx `http://localhost:8080/api/v1`).
 - **OpenAPI/Swagger** (khi backend chạy): `/api/docs`, `/api/openapi.json`.
@@ -16,13 +16,13 @@
 ```
 
 - **Phân quyền**: `VA_LEAD` và `VA_ENGINEER` đọc/ghi dữ liệu dự án; `DEV_INFRA` chỉ đọc (`403 READ_ONLY_ROLE` khi ghi); `PLATFORM_ADMIN` chỉ dùng `/admin/*` và bị `403 PLATFORM_ADMIN_NO_PROJECT_ACCESS` ở mọi API dự án.
-- **Phạm vi v2.1.0**: không có endpoint Attack Tree, không có endpoint/bảng lưu What-If, không có endpoint xuất Word `.docx`.
+- **Phạm vi v2.2.0**: không có endpoint Attack Tree, không có endpoint/bảng lưu What-If, không có endpoint xuất Word `.docx`; bổ sung `GET /architecture/sample`, `GET /architecture/extraction-prompt`, `POST /simulate/remediation-plan` và ingest kiến trúc `evat.arch.v1`.
 
 ## 1. Health & Auth
 
 | Method | Path | Quyền | Mô tả |
 | --- | --- | --- | --- |
-| `GET` | `/health` | Công khai | Trạng thái DB, RLS **10 bảng dự án**, phiên bản `2.1.0`, feature flags |
+| `GET` | `/health` | Công khai | Trạng thái DB, RLS **10 bảng dự án**, phiên bản `2.2.0`, feature flags |
 | `POST` | `/auth/login` | Công khai | Đăng nhập, trả JWT + thông tin người dùng |
 | `GET` | `/auth/me` | Đã đăng nhập | Thông tin người dùng + flags + phiên bản |
 | `GET` | `/auth/demo-accounts` | Công khai | Danh sách tài khoản demo (khi `EVAT_SEED_DEMO_USERS=true`) |
@@ -54,13 +54,13 @@ Content-Type: application/json
 }
 ```
 
-**Health mẫu (v2.1.0)**
+**Health mẫu (v2.2.0)**
 
 ```json
 {
   "status": "ok",
   "db": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "app_name": "EVAT — Evidence-based Vulnerability Assessment & Threat modeling",
   "rls_enabled_tables": 10,
   "rls_expected_tables": 10,
@@ -87,7 +87,9 @@ Content-Type: application/json
 | `POST` | `/projects/{project_id}/ingest/network` | Ghi dự án | Upload cấu hình mạng YAML/JSON/Cisco ASA/IOS/FortiGate `.conf`/Palo Alto `.xml`/CSV/ZIP (`file`) |
 | `POST` | `/projects/{project_id}/ingest/ad` | Ghi dự án | Upload BloodHound JSON/ZIP (`file`) |
 | `POST` | `/projects/{project_id}/ingest/host-audit` | Ghi dự án | Upload Host Audit: Nessus Compliance `.nessus`, HardeningKitty JSON, Lynis CSV (`file`) |
-| `POST` | `/projects/{project_id}/ingest/architecture` | Ghi dự án | Upload `architecture.yaml` (`file`) |
+| `POST` | `/projects/{project_id}/ingest/architecture` | Ghi dự án | Upload kiến trúc `evat.arch.v1` YAML/JSON hoặc YAML `nodes`/`edges` cũ (`file`); lỗi schema trả `422 ARCHITECTURE_SCHEMA_INVALID` kèm `details[{path,message}]` |
+| `GET` | `/architecture/sample` | Đọc dự án | Tải YAML mẫu `evat.arch.v1` (`Content-Disposition: attachment`) |
+| `GET` | `/architecture/extraction-prompt` | Đọc dự án | Prompt trích xuất kiến trúc từ ảnh, cấm bịa IP/port/TLS/Auth |
 
 **Tạo dự án**
 
@@ -122,6 +124,19 @@ Authorization: Bearer <token>
 }
 ```
 
+**Schema `evat.arch.v1` (ingest architecture)**
+
+- Top-level bắt buộc: `schema_version: evat.arch.v1`, `origin: AI_EXTRACTED | DIAGRAM_IMPORTED | MANUAL_VERIFIED`, `trust_boundaries[]`, `components[]`, `dataflows[]`.
+- `components[]`: bắt buộc `id`, `name`, `kind`, `role_tech`, `trust_boundary` (trỏ tới id boundary); tùy chọn `ips`, `cidrs`, `hostname`, `ad_domain`, `is_crown_jewel`, `layer`, `zone`, `description`, `attributes`.
+- `dataflows[]`: bắt buộc `source`, `target`, `protocol`, `port` (1–65535), `has_tls`, `has_auth`, `provenance`; với origin `AI_EXTRACTED`/`DIAGRAM_IMPORTED`, flow không phải `MANUAL_VERIFIED` bắt buộc `provenance: INFERRED`.
+- Lỗi schema/semantic (id trùng, boundary không tồn tại, IP/CIDR sai, flow source/target không tồn tại, self-loop, provenance sai) trả `422`:
+
+```json
+{"detail": {"code": "ARCHITECTURE_SCHEMA_INVALID", "message": "Dữ liệu kiến trúc không hợp lệ theo schema evat.arch.v1: …", "details": [{"path": "/components/0/role_tech", "message": "Thiếu trường bắt buộc 'role_tech'."}]}}
+```
+
+- Ingest `AI_EXTRACTED`/`DIAGRAM_IMPORTED` sinh warning `EXTRACTED_DATA_NEEDS_CONFIRMATION` với message `"Dữ liệu trích xuất từ sơ đồ — cần xác nhận thực tế"`; YAML cũ `nodes`/`edges` vẫn được hỗ trợ.
+
 **Mã lỗi thường gặp**: `PROJECT_CODE_EXISTS` (409), `PROJECT_FINALIZED` (409), `FILE_TOO_LARGE` (422), `ZIP_BOMB` (422), `ZIP_PATH_TRAVERSAL` (422), `VALIDATION_ERROR` (422), `NOT_FOUND` (404), `PLATFORM_ADMIN_NO_PROJECT_ACCESS` (403), `READ_ONLY_ROLE` (403).
 
 ## 3. Bằng chứng đính kèm (Evidence)
@@ -145,8 +160,8 @@ Authorization: Bearer <token>
 
 | Method | Path | Quyền | Mô tả |
 | --- | --- | --- | --- |
-| `GET` | `/projects/{project_id}/graph` | Đọc dự án | Payload sơ đồ gọn: `nodes` (khối/outlier), `edges`, `boundaries`, `layers`, `attack_paths`, `lint`, `stats`. Query: `layers=NETWORK,APP_K8S,AD`, `view=standard\|report` |
-| `GET` | `/projects/{project_id}/graph/clusters/{cluster_id}` | Đọc dự án | Subdiagram chi tiết các thành phần trong khối gom |
+| `GET` | `/projects/{project_id}/graph` | Đọc dự án | Payload sơ đồ: `nodes` (khối/outlier Level 1), `edges`, `boundaries`, `layers`, `level0` (DFD Level 0 frameless + khối phức hợp), `topology_status`, `attack_paths`, `lint`, `stats`. Query: `layers=NETWORK,APP_K8S,AD`, `view=standard\|report` |
+| `GET` | `/projects/{project_id}/graph/clusters/{cluster_id}` | Đọc dự án | Subdiagram chi tiết các thành phần trong khối gom, kèm `boundary_stubs` cho luồng cắt biên |
 | `GET` | `/projects/{project_id}/graph/node?key=<node_key>` | Đọc dự án | Chi tiết node (finding, luồng, ngữ cảnh) |
 | `POST` | `/projects/{project_id}/flows/provenance` | Ghi dự án | Xác nhận/bỏ/mở lại luồng suy luận |
 | `PATCH` | `/projects/{project_id}/graph/nodes/{node_key}` | Ghi dự án | Manual Override Crown Jewel và/hoặc Trust Boundary/Zone |
@@ -294,7 +309,7 @@ PUT /api/v1/projects/{project_id}/stride/notes
 | --- | --- | --- | --- |
 | `POST` | `/projects/{project_id}/simulate/what-if` | Đọc dự án | Mô phỏng kịch bản trong bộ nhớ, không ghi DB/audit |
 
-**Hành động hỗ trợ (đúng 5 loại)**
+**Hành động hỗ trợ (đúng 6 loại)**
 
 ```json
 POST /api/v1/projects/{project_id}/simulate/what-if
@@ -304,15 +319,55 @@ POST /api/v1/projects/{project_id}/simulate/what-if
     {"type": "BLOCK_EDGE", "edge_key": "<edge_key>"},
     {"type": "PATCH_FINDING", "finding_ref_id": "<finding_ref_id>"},
     {"type": "PATCH_CVE", "cve": "CVE-2021-44228"},
+    {"type": "PATCH_NODE_EXPLOITS", "node_key": "<cluster_id hoặc node_key>"},
     {"type": "APPLY_CONTROL", "control": "SEGMENTATION", "from_boundary": "External", "to_boundary": "DMZ"}
   ]
 }
 ```
 
-- `PATCH_FINDING` cũng nhận `vuln_id`; `PATCH_CVE` nhận `cve` hoặc `vuln_id`; `APPLY_CONTROL` chỉ nhận `SEGMENTATION` hoặc `K8S_NETWORK_POLICY` với 2 Trust Boundary khác nhau.
+- `PATCH_FINDING` cũng nhận `vuln_id`; `PATCH_CVE` nhận `cve` hoặc `vuln_id`; `PATCH_NODE_EXPLOITS` gom toàn bộ finding active trên node/cluster, đặt `PATCHED` và xóa các cờ pivot (`privileged`, `host_network`, `dcsync`, …) khỏi node; `APPLY_CONTROL` chỉ nhận `SEGMENTATION` hoặc `K8S_NETWORK_POLICY` với 2 Trust Boundary khác nhau.
 - Lỗi: `422 WHAT_IF_NO_ACTIONS`, `422 INVALID_WHAT_IF_ACTION`, `422 WHAT_IF_TARGET_NOT_FOUND`.
-- Response (rút gọn): `actions`, `changed_counts`, `paths_before`, `paths_after`, `paths_eliminated`, `eliminated_paths`, `remaining_paths`, `new_paths`, `exposure_reduction_pct`, `crown_jewels_protected`, `crown_jewels_still_exposed`, `risk_score_before`, `risk_score_after`, `risk_score_reduction_pct`, `bypass_detected`, `bypass_warning`, `new_top_choke_points`, `message`.
+- Response (rút gọn): `actions`, `changed_counts`, `topology_status`, `topology_insufficient_reasons`, `paths_before`, `paths_after`, `paths_eliminated`, `eliminated_paths`, `remaining_paths`, `new_paths`, `exposure_reduction_pct`, `crown_jewels_protected`, `crown_jewels_still_exposed`, `risk_score_before`, `risk_score_after`, `risk_score_reduction_pct`, `bypass_detected`, `bypass_warning`, `new_top_choke_points`, `message`.
 - Không có endpoint lưu/đọc lịch sử kịch bản; UI xuất JSON phía client.
+
+**Remediation Planner (stateless, tất định, tối đa 5 bước)**
+
+| Method | Path | Quyền | Mô tả |
+| --- | --- | --- | --- |
+| `POST` | `/projects/{project_id}/simulate/remediation-plan` | Đọc dự án | Trả lộ trình tối ưu `paths_eliminated / effort_weight` (LOW=1, MEDIUM=2, HIGH=3); không ghi DB/audit |
+
+```json
+POST /api/v1/projects/{project_id}/simulate/remediation-plan
+{
+  "topology_status": "OK",
+  "topology_insufficient_reasons": [],
+  "paths_before": 4,
+  "paths_after": 0,
+  "total_paths_eliminated": 4,
+  "exposure_reduction_pct": 100.0,
+  "max_steps": 5,
+  "steps": [
+    {
+      "step": 1,
+      "action": {"type": "BLOCK_EDGE", "edge_key": "e:…"},
+      "action_type": "BLOCK_EDGE",
+      "title": "Thu hồi quyền AD: chặn GenericAll (WEBADMIN → DOMAIN ADMINS)",
+      "effort": "LOW",
+      "effort_label": "Thấp",
+      "paths_eliminated": 3,
+      "paths_remaining": 1,
+      "cumulative_reduction_pct": 75.0,
+      "metadata": {"edge_key": "e:…", "edge_label": "GenericAll"}
+    }
+  ],
+  "remaining_paths": [],
+  "message": "Lộ trình tối ưu gồm 2 bước, triệt tiêu toàn bộ 4 đường tấn công (giảm 100%)."
+}
+```
+
+- Chỉ sinh candidate `BLOCK_EDGE` (AD `ADMIN_TO`/`DCSYNC`/`GENERIC_ALL` hoặc rule WAN mở cổng quản trị), `PATCH_NODE_EXPLOITS`, `PATCH_CVE`, `APPLY_CONTROL` (`K8S_NETWORK_POLICY`/`SEGMENTATION`); **không bao giờ sinh `BLOCK_NODE`** và không vá node transit/crown jewel (Firewall/Router/Switch/Domain/External/Crown).
+- `PATCH_NODE_EXPLOITS` gom nhiều lỗ hổng trên cùng node thành một bước; nhãn nỗ lực `Thấp`/`Trung bình`/`Cao`; nếu topology thiếu dữ liệu trả `topology_status=INSUFFICIENT_TOPOLOGY` và message `"Chưa đủ dữ liệu topology để mô phỏng đường tấn công."`.
+- Có thể truyền toàn bộ `steps[].action` vào `POST /simulate/what-if` để kiểm chứng kết quả. Không lưu kịch bản.
 
 ## 8. Tổng quan, TCVN, Snapshot, Retest & Xuất dữ liệu
 
@@ -324,7 +379,7 @@ POST /api/v1/projects/{project_id}/simulate/what-if
 | `POST` | `/projects/{project_id}/snapshots` | Ghi dự án | Tạo snapshot (`label`, `kind=BASELINE\|RETEST`) |
 | `GET` | `/projects/{project_id}/retest-diff?baseline_id=<id>` | Đọc dự án | Diff baseline với trạng thái hiện tại |
 | `GET` | `/projects/{project_id}/export/findings.json` | Đọc dự án | Tải JSON chuẩn hóa 3 lớp (có `tcvn_disclaimer`) |
-| `GET` | `/projects/{project_id}/export/findings.xlsx` | Đọc dự án | Tải Excel `.xlsx` 6 sheet |
+| `GET` | `/projects/{project_id}/export/findings.xlsx` | Đọc dự án | Tải Excel `.xlsx` đúng 5 sheet |
 | `GET` | `/projects/{project_id}/export/excel` | Đọc dự án | Alias Excel cùng nội dung, tên file `evat-<code>-report.xlsx` |
 | `GET` | `/projects/{project_id}/export/diagram.drawio` | Đọc dự án | Tải Draw.io XML |
 
@@ -354,21 +409,21 @@ POST /api/v1/projects/{project_id}/snapshots
 {"label": "Baseline trước đánh giá", "kind": "BASELINE"}
 ```
 
-**Retest diff (rút gọn, số liệu demo v2.1.0)**
+**Retest diff (rút gọn, số liệu demo v2.2.0)**
 
 ```json
 {
-  "baseline": {"id": "<uuid>", "label": "Baseline trước đánh giá", "kind": "BASELINE", "summary": {"findings": 45, "paths": 10, "critical_high": 18}},
-  "current": {"summary": {"findings": 45, "paths": 7, "critical_high": 16}},
+  "baseline": {"id": "<uuid>", "label": "Baseline trước đánh giá", "kind": "BASELINE", "summary": {"findings": 45, "paths": 4, "critical_high": 18}},
+  "current": {"summary": {"findings": 45, "paths": 4, "critical_high": 16}},
   "findings": {"fixed": [], "still_open": ["…"], "new": []},
-  "paths": {"blocked": ["…"], "still_open": ["…"], "new": []},
-  "summary": {"fixed": 0, "still_open": 45, "new": 0, "paths_blocked": 3, "paths_still_open": 7, "paths_new": 0}
+  "paths": {"blocked": [], "still_open": ["…"], "new": []},
+  "summary": {"fixed": 0, "still_open": 45, "new": 0, "paths_blocked": 0, "paths_still_open": 4, "paths_new": 0}
 }
 ```
 
 - `still_open[i].severity_changed` cho biết residual thay đổi so với baseline.
 - Xuất file trả `Content-Disposition: attachment; filename="evat-<code>-…"`.
-- Excel gồm đúng 6 sheet: `Tổng quan`, `Bảng 3 lớp`, `Đường tấn công`, `STRIDE`, `06_TCVN_11930_Summary`, `07_Attack_Paths_Choke_Points`; có disclaimer TCVN, DataValidation trạng thái/kiểm soát, conditional formatting CRITICAL `#8B0000`; không chứa UUID thô.
+- Excel gồm đúng 5 sheet: `Tổng quan`, `Bảng 3 lớp`, `Đường tấn công & Choke Point`, `STRIDE`, `TCVN 11930 (Sơ bộ)`; conditional formatting chỉ áp trên `G2:G{max_row}` (Mức gốc) và `M2:M{max_row}` (Mức tồn dư), không tô cột H (CVSS); CRITICAL `#8B0000`; 2 DataValidation trạng thái/kiểm soát; `HOST_AUDIT` → `Kiểm tra cấu hình host`; cấp TCVN `Cấp 1..Cấp 5`; có disclaimer TCVN; không chứa UUID thô hoặc chuỗi `% tuân thủ TCVN 11930`.
 
 ## 9. Quản trị & Kho tri thức (chỉ `PLATFORM_ADMIN`)
 

@@ -1,0 +1,92 @@
+schema_version: evat.arch.v1
+origin: DIAGRAM_IMPORTED
+metadata:
+  title: Mẫu kiến trúc trích xuất từ sơ đồ
+  note: Thay thế các thành phần/luồng bên dưới bằng thông tin thực tế đã kiểm chứng.
+trust_boundaries:
+  - id: external
+    name: External
+    kind: NETWORK
+    description: Vùng không tin cậy / Internet
+  - id: perimeter
+    name: Perimeter
+    kind: ZONE
+    description: Vùng thiết bị biên
+  - id: dmz
+    name: DMZ
+    kind: ZONE
+  - id: app
+    name: APP
+    kind: ZONE
+  - id: data
+    name: DATA
+    kind: ZONE
+components:
+  - id: internet
+    name: Internet / WAN
+    kind: EXTERNAL_ENTITY
+    role_tech: Mạng công cộng
+    trust_boundary: external
+  - id: gateway-a
+    name: gateway-a
+    kind: FIREWALL
+    role_tech: Firewall biên
+    trust_boundary: perimeter
+    ips: ["198.51.100.11"]
+  - id: web-a
+    name: web-a
+    kind: HOST
+    role_tech: Web Server
+    trust_boundary: dmz
+    ips: ["192.0.2.11"]
+    cidrs: ["192.0.2.0/24"]
+    hostname: web-a.example.test
+  - id: app-a
+    name: app-a
+    kind: PROCESS
+    role_tech: Core API
+    trust_boundary: app
+    ips: ["192.0.2.21"]
+    hostname: app-a.example.test
+  - id: db-a
+    name: db-a
+    kind: DATA_STORE
+    role_tech: Database
+    trust_boundary: data
+    ips: ["192.0.2.31"]
+    hostname: db-a.example.test
+    ad_domain: EXAMPLE.TEST
+    is_crown_jewel: true
+dataflows:
+  - source: internet
+    target: gateway-a
+    protocol: tcp
+    port: 443
+    has_tls: true
+    has_auth: false
+    provenance: INFERRED
+    label: TCP/443
+  - source: gateway-a
+    target: web-a
+    protocol: tcp
+    port: 443
+    has_tls: true
+    has_auth: false
+    provenance: INFERRED
+    label: TCP/443
+  - source: web-a
+    target: app-a
+    protocol: http
+    port: 8080
+    has_tls: false
+    has_auth: true
+    provenance: MANUAL_VERIFIED
+    label: HTTP/8080
+  - source: app-a
+    target: db-a
+    protocol: postgres
+    port: 5432
+    has_tls: false
+    has_auth: true
+    provenance: INFERRED
+    label: TCP/5432

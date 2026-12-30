@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="EVAT_", env_file=".env", extra="ignore")
 
     app_name: str = "EVAT — Evidence-based Vulnerability Assessment & Threat modeling"
-    app_version: str = "2.1.0"
+    app_version: str = "2.2.0"
     app_env: str = "development"
     api_prefix: str = "/api/v1"
     auto_migrate: bool = True

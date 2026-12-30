@@ -30,3 +30,13 @@ def simulate_what_if(
 ):
     project = _project(session, project_id)
     return what_if_service.simulate_what_if(session, project, user, payload.model_dump())
+
+
+@router.post("/remediation-plan")
+def get_remediation_plan(
+    project_id: str,
+    user: User = Depends(require_project_reader),
+    session: Session = Depends(get_session),
+):
+    project = _project(session, project_id)
+    return what_if_service.remediation_plan(session, project, user, {})

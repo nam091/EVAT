@@ -131,7 +131,7 @@ function auditSummary(log: AuditLog): string {
     case "evidence.deleted":
       return `Xóa bằng chứng ${pick("filename")[0] ?? ""}`;
     case "graph.node_overridden":
-      return `Manual Override thành phần: ${Array.isArray(d.changes) ? (d.changes as string[]).join(", ") : "—"}`;
+      return `Tùy chỉnh thành phần: ${Array.isArray(d.changes) ? (d.changes as string[]).join(", ") : "—"}`;
     case "graph.nodes_merged":
       return `Gộp ${pick("source_key")[0] ?? ""} vào ${pick("target_key")[0] ?? ""}`;
     case "knowledge.override_updated":

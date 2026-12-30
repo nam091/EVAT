@@ -13,7 +13,7 @@ export type CompensatingControl =
 export type EffectiveExposure = "PUBLIC" | "FILTERED_INTERNAL" | "ISOLATED" | "NOT_APPLICABLE";
 export type StrideCategory = "S" | "T" | "R" | "I" | "D" | "E";
 export type ProjectStatus = "DRAFT" | "ACTIVE" | "TEST" | "FINALIZED";
-export type SourceDomain = "VA" | "K8S" | "NETWORK" | "AD" | "FLOW";
+export type SourceDomain = "VA" | "K8S" | "NETWORK" | "AD" | "FLOW" | "HOST_AUDIT";
 export type Layer = "NETWORK" | "APP_K8S" | "AD";
 
 export interface User {
@@ -111,11 +111,19 @@ export interface GraphNode {
   manual_overrides?: string[];
   merged_from_keys?: string[];
   is_external?: boolean;
+  is_complex?: boolean;
+  has_subdiagram?: boolean;
+  subdiagram_kind?: string | null;
+  child_cluster_count?: number;
+  cluster_ids?: string[];
+  attack_path_count?: number;
   risk_profile_hash?: string;
   attributes?: {
     namespace?: string;
     ips?: string[];
     exposed_ports?: number[];
+    complex_process?: boolean;
+    child_cluster_ids?: string[];
     [key: string]: unknown;
   };
 }
@@ -133,7 +141,7 @@ export interface GraphEdge {
   label: string;
   protocol: string | null;
   port: number | null;
-  provenance: "OBSERVED" | "INFERRED";
+  provenance: "OBSERVED" | "INFERRED" | "MANUAL_VERIFIED";
   status: "ACTIVE" | "CONFIRMED" | "DISMISSED";
   is_boundary_crossing: boolean;
   has_tls: boolean;
@@ -145,6 +153,9 @@ export interface GraphEdge {
   raw_target_keys?: string[];
   can_confirm?: boolean;
   can_dismiss?: boolean;
+  attack_path_count?: number;
+  on_attack_path?: boolean;
+  cluster_edge_ids?: string[];
   attributes?: Record<string, unknown>;
 }
 
@@ -185,7 +196,21 @@ export interface AttackPath {
   node_labels: string[];
   cluster_keys: string[];
   cluster_labels: string[];
-  steps: { edge_id: string | null; edge_key: string; kind: string; label: string; provenance: string; weight: number; boundary: boolean; from_key: string; to_key: string }[];
+  steps: {
+    edge_id: string | null;
+    edge_key: string;
+    edge_keys?: string[];
+    kind: string;
+    label: string;
+    provenance: string;
+    weight: number;
+    boundary: boolean;
+    from_key: string;
+    to_key: string;
+    from_exploitable_count?: number;
+    to_exploitable_count?: number;
+    exploitable_count?: number;
+  }[];
   cost: number;
   entry_key: string;
   crown_jewel_key: string;
@@ -195,6 +220,8 @@ export interface AttackPath {
   findings: AttackFinding[];
   narrative: string;
   display_narrative: string;
+  exploitable_counts?: Record<string, number>;
+  node_exploitable_counts?: Record<string, number>;
 }
 
 export interface ChokePoint {
@@ -216,6 +243,33 @@ export interface AttackPathsPayload {
     entry_points: { key: string; label: string }[];
     max_cost: number;
     crosses_domains: boolean;
+    topology_status?: "OK" | "INSUFFICIENT_TOPOLOGY" | string;
+    topology_insufficient_reasons?: string[];
+    exploitable_nodes?: { key: string; label: string; exploitable_count: number }[];
+  };
+}
+
+export interface Level0Overview {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  boundaries: Boundary[];
+  frameless: boolean;
+  complex_blocks: {
+    id: string;
+    label: string;
+    trust_boundary: string;
+    cluster_ids: string[];
+    member_count: number;
+    child_cluster_count: number;
+    attack_path_count: number;
+    severity: ResidualSeverity;
+  }[];
+  stats: {
+    blocks: number;
+    complex_blocks: number;
+    clusters_collapsed: number;
+    edges: number;
+    attack_paths: number;
   };
 }
 
@@ -227,6 +281,8 @@ export interface GraphPayload {
   boundaries: Boundary[];
   lint: LintIssue[];
   layers: { network: number; app_k8s: number; ad: number };
+  level0?: Level0Overview;
+  topology_status?: "OK" | "INSUFFICIENT_TOPOLOGY" | string;
   attack_paths: AttackPathsPayload;
   stats: {
     raw_nodes: number;
@@ -237,13 +293,27 @@ export interface GraphPayload {
     outliers: number;
     crown_jewels: number;
     attack_paths: number;
+    level0_blocks?: number;
+    complex_blocks?: number;
+    topology_status?: string;
   };
+}
+
+export interface BoundaryStub {
+  node_key: string;
+  label: string;
+  trust_boundary: string;
+  direction: "inbound" | "outbound" | string;
+  edge_label: string;
+  edge_kind: string;
+  count: number;
 }
 
 export interface SubdiagramPayload {
   cluster: GraphNode;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  boundary_stubs?: BoundaryStub[];
   attack_paths: AttackPathsPayload;
 }
 
@@ -428,6 +498,8 @@ export interface KpiPayload {
     crosses_domains: boolean;
     top_paths: { hash: string; cost: number; display_narrative: string; cluster_keys: string[]; crosses_domains: boolean; crown_jewel_label: string }[];
     top_choke_points: ChokePoint[];
+    topology_status?: string;
+    topology_insufficient_reasons?: string[];
   };
   graph: {
     clusters: number;
@@ -556,7 +628,7 @@ export interface TcvnPayload {
   };
 }
 
-export type WhatIfActionType = "BLOCK_NODE" | "BLOCK_EDGE" | "PATCH_FINDING" | "PATCH_CVE" | "APPLY_CONTROL";
+export type WhatIfActionType = "BLOCK_NODE" | "BLOCK_EDGE" | "PATCH_FINDING" | "PATCH_CVE" | "PATCH_NODE_EXPLOITS" | "APPLY_CONTROL";
 
 export interface WhatIfAction {
   type: WhatIfActionType;
@@ -566,6 +638,7 @@ export interface WhatIfAction {
   cve?: string;
   vuln_id?: string;
   control?: "SEGMENTATION" | "K8S_NETWORK_POLICY";
+  finding_ref_ids?: string[];
   from_boundary?: string;
   to_boundary?: string;
 }
@@ -595,6 +668,8 @@ export interface WhatIfPathSummary {
 export interface WhatIfResult {
   actions: Record<string, unknown>[];
   changed_counts: { blocked_nodes: number; blocked_edges: number; patched_findings: number; controls_applied: number };
+  topology_status?: string;
+  topology_insufficient_reasons?: string[];
   paths_before: number;
   paths_after: number;
   paths_eliminated: number;
@@ -612,6 +687,38 @@ export interface WhatIfResult {
   bypass_detected: boolean;
   bypass_warning: boolean;
   message: string;
+}
+
+export type RemediationEffort = "LOW" | "MEDIUM" | "HIGH";
+
+export interface RemediationStep {
+  step: number;
+  action: WhatIfAction;
+  action_type: WhatIfActionType | string;
+  title: string;
+  description: string;
+  effort: RemediationEffort;
+  effort_weight: number;
+  effort_label: string;
+  paths_eliminated: number;
+  paths_remaining: number;
+  cumulative_paths_eliminated: number;
+  cumulative_reduction_pct: number;
+  score: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface RemediationPlan {
+  topology_status: string;
+  topology_insufficient_reasons: string[];
+  paths_before: number;
+  paths_after: number;
+  total_paths_eliminated: number;
+  exposure_reduction_pct: number;
+  steps: RemediationStep[];
+  remaining_paths: WhatIfPathSummary[];
+  message: string;
+  max_steps: number;
 }
 
 export interface BulkVerificationPayload {

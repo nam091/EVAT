@@ -130,7 +130,7 @@ def test_kpi_snapshot_retest_diff(client):
     kpi_before = client.get(f"/api/v1/projects/{pid}/kpi", headers=lead).json()
     assert kpi_before["summary"]["total_findings"] == 43
     assert kpi_before["summary"]["original_counts"]["CRITICAL"] == 2
-    assert kpi_before["attack"]["total_paths"] == 10
+    assert kpi_before["attack"]["total_paths"] == 4
     assert kpi_before["attack"]["top_choke_points"]
     assert kpi_before["graph"]["crown_jewels"] >= 3
 
@@ -138,7 +138,7 @@ def test_kpi_snapshot_retest_diff(client):
     assert baseline.status_code == 201, baseline.text
     baseline_id = baseline.json()["id"]
     assert baseline.json()["summary"]["findings"] == 43
-    assert baseline.json()["summary"]["paths"] == 10
+    assert baseline.json()["summary"]["paths"] == 4
     listed = client.get(f"/api/v1/projects/{pid}/snapshots", headers=lead).json()["snapshots"]
     assert len(listed) == 1 and listed[0]["label"].startswith("Đợt 1")
 
@@ -183,7 +183,7 @@ def test_kpi_snapshot_retest_diff(client):
 
     kpi_after = client.get(f"/api/v1/projects/{pid}/kpi", headers=lead).json()
     assert kpi_after["summary"]["total_findings"] == 41
-    assert kpi_after["attack"]["total_paths"] < 10
+    assert kpi_after["attack"]["total_paths"] < 4
     assert client.get(f"/api/v1/projects/{pid}/retest-diff?baseline_id=00000000-0000-0000-0000-000000000000", headers=lead).status_code == 404
 
 
@@ -209,7 +209,7 @@ def test_exports_json_excel_drawio(client):
     assert row["original_severity"] == first["severity"]
     assert row["verification_status"] == "MITIGATED_BY_CONTROL"
     assert row["compensating_control_label"]
-    assert row["tcvn_11930"].startswith("Mức")
+    assert row["tcvn_11930"].startswith("Cấp ")
     assert "three_layers" in data["summary"] and data["attack_paths"]["paths"]
     assert "tcvn_11930_2017" in data["mappings"]
 
@@ -220,10 +220,9 @@ def test_exports_json_excel_drawio(client):
     assert workbook.sheetnames == [
         "Tổng quan",
         "Bảng 3 lớp",
-        "Đường tấn công",
+        "Đường tấn công & Choke Point",
         "STRIDE",
-        "06_TCVN_11930_Summary",
-        "07_Attack_Paths_Choke_Points",
+        "TCVN 11930 (Sơ bộ)",
     ]
     sheet = workbook["Bảng 3 lớp"]
     headers = [cell.value for cell in sheet[1]]
@@ -231,7 +230,7 @@ def test_exports_json_excel_drawio(client):
     assert "Trạng thái xác minh" in headers and "Mức tồn dư" in headers
     assert any("Nhóm TCVN 11930" in str(h) and "Ánh xạ tham chiếu kỹ thuật (sơ bộ)" in str(h) for h in headers)
     assert sheet.max_row == 44
-    attack_sheet = workbook["Đường tấn công"]
+    attack_sheet = workbook["Đường tấn công & Choke Point"]
     assert attack_sheet.max_row > 5
 
     drawio = client.get(f"/api/v1/projects/{pid}/export/diagram.drawio", headers=dev)
@@ -367,4 +366,4 @@ def test_blind_rename_structural_equivalence(client):
     digest_a = _structural_sha256(sig_a)
     digest_b = _structural_sha256(sig_b)
     assert digest_a == digest_b, "blind rename pass changed the locked structural signature"
-    assert digest_a == "d7e08d88e74d1628c0c2d6cbc5f27240117b5a6b64c9ab0b91094c55b9a58d2b"
+    assert digest_a == "db910fc3fe98ba521824a4c7a7f2fe25f6b029f71f499ed2352a69c16024122e"

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from app.engines.attack_simulator import (
+    PIVOT_EXPLOIT_FLAGS,
     cluster_choke_points,
     cluster_level_paths,
     simulate_attack_paths,
@@ -13,7 +14,7 @@ from app.engines.clustering import compute_clusters
 from app.engines.verification import effective_severity
 
 RISK_WEIGHTS = {"CRITICAL": 10.0, "HIGH": 5.0, "MEDIUM": 2.0, "LOW": 1.0, "INFO": 0.5, "NONE": 0.0}
-ACTION_TYPES = ("BLOCK_NODE", "BLOCK_EDGE", "PATCH_FINDING", "PATCH_CVE", "APPLY_CONTROL")
+ACTION_TYPES = ("BLOCK_NODE", "BLOCK_EDGE", "PATCH_FINDING", "PATCH_CVE", "PATCH_NODE_EXPLOITS", "APPLY_CONTROL")
 CONTROL_TYPES = ("SEGMENTATION", "K8S_NETWORK_POLICY")
 
 
@@ -84,6 +85,8 @@ def _path_summary(path: dict[str, Any]) -> dict[str, Any]:
         "crown_jewel_label": path.get("crown_jewel_label"),
         "layers": path.get("layers", []),
         "crosses_domains": bool(path.get("crosses_domains")),
+        "exploitable_counts": path.get("exploitable_counts", {}),
+        "node_exploitable_counts": path.get("node_exploitable_counts", {}),
         "findings": [
             {
                 "finding_ref_id": f.get("finding_ref_id"),
@@ -198,6 +201,45 @@ def _handle_patch_cve(state: WhatIfState, raw_action: dict[str, Any]) -> None:
     _apply_patch(state, "PATCH_CVE", matched, raw_action)
 
 
+
+@register_action("PATCH_NODE_EXPLOITS")
+def _handle_patch_node_exploits(state: WhatIfState, raw_action: dict[str, Any]) -> None:
+    target = str(raw_action.get("node_key") or raw_action.get("cluster_key") or raw_action.get("key") or "").strip()
+    if not target:
+        raise WhatIfValidationError("INVALID_WHAT_IF_ACTION", "PATCH_NODE_EXPLOITS cần node_key.")
+    target_keys: set[str] = set()
+    if target in state.node_by_key:
+        target_keys.add(target)
+    cluster = state.cluster_by_id.get(target)
+    if cluster is not None:
+        target_keys.update(str(k) for k in cluster.get("member_keys", []))
+    if not target_keys:
+        raise WhatIfValidationError("WHAT_IF_TARGET_NOT_FOUND", f"Không tìm thấy nút để vá toàn bộ lỗ hổng: {target}.")
+    matched = [
+        f
+        for f in state.findings
+        if f.get("is_active", True) is not False and str(f.get("asset_key")) in target_keys
+    ]
+    if not matched:
+        raise WhatIfValidationError("WHAT_IF_TARGET_NOT_FOUND", f"Nút không có phát hiện đang hoạt động để vá: {target}.")
+    patched_flags: set[str] = set()
+    for finding in matched:
+        for flag, enabled in (finding.get("structured_flags") or {}).items():
+            if enabled is True and str(flag) in PIVOT_EXPLOIT_FLAGS:
+                patched_flags.add(str(flag))
+    if patched_flags:
+        for node in state.nodes:
+            if str(node.get("node_key")) not in target_keys:
+                continue
+            attrs = node.get("attributes")
+            if isinstance(attrs, dict):
+                for flag in patched_flags:
+                    if flag in attrs:
+                        attrs[flag] = False
+    _apply_patch(state, "PATCH_NODE_EXPLOITS", matched, raw_action)
+    state.normalized_actions[-1]["node_key"] = target
+    state.normalized_actions[-1]["cleared_flags"] = sorted(patched_flags)
+
 def _apply_patch(state: WhatIfState, action_type: str, matched: list[dict[str, Any]], raw_action: dict[str, Any]) -> None:
     if not matched:
         raise WhatIfValidationError("WHAT_IF_TARGET_NOT_FOUND", "Không tìm thấy phát hiện phù hợp để vá.")
@@ -225,6 +267,7 @@ def _apply_patch(state: WhatIfState, action_type: str, matched: list[dict[str, A
             "vuln_id": raw_action.get("vuln_id"),
             "matched_finding_ref_ids": sorted(str(f["finding_ref_id"]) for f in matched),
             "patched_count": len(matched),
+            "node_key": str(raw_action.get("node_key") or raw_action.get("cluster_key") or raw_action.get("key") or "").strip() or None,
         }
     )
 
@@ -403,6 +446,8 @@ def simulate_what_if_in_memory(
     return {
         "actions": state.normalized_actions,
         "changed_counts": state.changed_counts,
+        "topology_status": before_sim["summary"].get("topology_status", "OK"),
+        "topology_insufficient_reasons": before_sim["summary"].get("topology_insufficient_reasons", []),
         "paths_before": before_count,
         "paths_after": after_count,
         "paths_eliminated": len(eliminated),

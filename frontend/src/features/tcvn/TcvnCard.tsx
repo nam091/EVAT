@@ -1,4 +1,3 @@
-import { ShieldCheck } from "lucide-react";
 import { TCVN_DISCLAIMER, TCVN_LEVEL_COLORS } from "../../lib/format";
 import type { TcvnGroup, TcvnPayload } from "../../lib/types";
 import { Badge, Card, CardBody, CardHeader } from "../../components/ui";
@@ -28,12 +27,6 @@ export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
         }
       />
       <CardBody className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] leading-relaxed text-ink/85">
-          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
-          <span>
-            <strong>{tcvn.standard}:</strong> {disclaimer}. Đây là ánh xạ tham chiếu kỹ thuật từ phát hiện và STRIDE, không thay thế đánh giá cấp độ/tuân thủ chính thức.
-          </span>
-        </div>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {tcvn.groups.map((group) => {
             const unresolvedPct = group.total > 0 ? Math.min(100, Math.round((group.unresolved / group.total) * 100)) : 0;
@@ -50,7 +43,7 @@ export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
                   <span>
                     <strong className="text-ink">{group.unresolved}</strong>/{group.total} phát hiện cần xử lý
                   </span>
-                  <span>Cao/ST {group.high_critical}</span>
+                  <span>Cao/NT {group.high_critical}</span>
                 </div>
                 <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-canvas ring-1 ring-subtle">
                   <div

@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Crown,
   FileImage,
-  FlaskConical,
   FileJson2,
+  Filter,
+  FlaskConical,
   Image as ImageIcon,
   Maximize2,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Waypoints,
   Workflow,
 } from "lucide-react";
@@ -27,6 +29,9 @@ import {
 } from "../lib/format";
 import { navigate } from "../lib/router";
 import type {
+  AttackPathsPayload,
+  Boundary,
+  BoundaryStub,
   FindingView,
   GraphEdge,
   GraphNode,
@@ -56,6 +61,7 @@ import {
   LoadingBlock,
   Modal,
   MoreMenu,
+  Select,
   SeverityBadge,
   VerificationBadge,
   cn,
@@ -63,9 +69,30 @@ import {
 } from "../components/ui";
 
 type DiagramMode = "standard" | "attack" | "report";
+type FocusState = { type: "crown" | "boundary"; value: string; label: string } | null;
+
+interface ViewModel {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  boundaries: Boundary[];
+  attackPaths: AttackPathsPayload;
+  lint: LintIssue[];
+  isSubdiagram: boolean;
+  frameTitle?: string;
+  frameless: boolean;
+  boundaryStubs: BoundaryStub[];
+  breadcrumbLabel?: string;
+  topologyInsufficient: boolean;
+}
 
 const ALL_LAYERS: Layer[] = ["NETWORK", "APP_K8S", "AD"];
 const LAYER_NAMES: Record<Layer, string> = { NETWORK: "Mạng", APP_K8S: "App / K8s", AD: "AD" };
+const MODE_ITEMS: { id: DiagramMode; label: string }[] = [
+  { id: "standard", label: "Tổng quan" },
+  { id: "attack", label: "Attack Path" },
+  { id: "report", label: "Thu gọn" },
+];
+const TOPOLOGY_INSUFFICIENT_TEXT = "Chưa đủ dữ liệu topology để mô phỏng đường tấn công";
 
 const FLAG_LABELS: Record<string, string> = {
   critical_cve: "CVE nghiêm trọng",
@@ -91,6 +118,136 @@ function slugify(text: string): string {
     .slice(0, 48);
 }
 
+function buildBoundaries(nodes: GraphNode[]): Boundary[] {
+  const map = new Map<string, GraphNode[]>();
+  for (const node of nodes) {
+    const name = node.trust_boundary || "Khác";
+    const list = map.get(name) ?? [];
+    list.push(node);
+    map.set(name, list);
+  }
+  return Array.from(map.entries())
+    .sort(([a], [b]) => {
+      const ae = a.trim().toLowerCase() === "external" ? 0 : 1;
+      const be = b.trim().toLowerCase() === "external" ? 0 : 1;
+      if (ae !== be) return ae - be;
+      return a.localeCompare(b);
+    })
+    .map(([name, members]) => ({
+      name,
+      trust_boundary: name,
+      cluster_ids: members.map((node) => node.id),
+      layers: Array.from(new Set(members.map((node) => node.layer))),
+      cluster_count: members.length,
+      member_count: members.reduce((sum, node) => sum + (node.member_count || 1), 0),
+    }));
+}
+
+function clusterIdMap(nodes: GraphNode[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const node of nodes) {
+    map.set(node.id, node.id);
+    map.set(node.key, node.id);
+    for (const memberKey of node.member_keys ?? []) map.set(memberKey, node.id);
+  }
+  return map;
+}
+
+function buildAttackView(payload: GraphPayload): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  const rawToCluster = clusterIdMap(payload.nodes);
+  const knownIds = new Set(payload.nodes.map((node) => node.id));
+  const ids = new Set<string>();
+  for (const path of payload.attack_paths.paths ?? []) {
+    const keys = path.cluster_keys && path.cluster_keys.length > 0 ? path.cluster_keys : path.node_keys ?? [];
+    for (const key of keys) {
+      const id = rawToCluster.get(key) ?? key;
+      if (knownIds.has(id)) ids.add(id);
+    }
+  }
+  if (ids.size === 0) return { nodes: [], edges: [] };
+  const nodes = payload.nodes.filter((node) => ids.has(node.id));
+  const edges = payload.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
+  return { nodes, edges };
+}
+
+function buildFocusView(payload: GraphPayload, focus: NonNullable<FocusState>): { nodes: GraphNode[]; edges: GraphEdge[] } {
+  const nodes = payload.nodes;
+  const edges = payload.edges;
+  const rawToCluster = clusterIdMap(nodes);
+  const knownIds = new Set(nodes.map((node) => node.id));
+  const kept = new Set<string>();
+
+  if (focus.type === "boundary") {
+    const zoneIds = new Set(nodes.filter((node) => node.trust_boundary === focus.value).map((node) => node.id));
+    for (const id of zoneIds) kept.add(id);
+    for (const edge of edges) {
+      if (zoneIds.has(edge.source) && !zoneIds.has(edge.target)) kept.add(edge.target);
+      if (zoneIds.has(edge.target) && !zoneIds.has(edge.source)) kept.add(edge.source);
+    }
+  } else {
+    const target = nodes.find((node) => node.id === focus.value) ?? nodes.find((node) => node.label === focus.label);
+    const targetId = target?.id ?? focus.value;
+    if (knownIds.has(targetId)) kept.add(targetId);
+    const relevantPaths = (payload.attack_paths.paths ?? []).filter((path) => {
+      const crownId = rawToCluster.get(path.crown_jewel_key) ?? path.crown_jewel_key;
+      if (crownId === targetId) return true;
+      return (path.cluster_keys ?? []).some((key) => (rawToCluster.get(key) ?? key) === targetId);
+    });
+    const paths = relevantPaths.length > 0 ? relevantPaths : payload.attack_paths.paths ?? [];
+    for (const path of paths) {
+      const keys = path.cluster_keys && path.cluster_keys.length > 0 ? path.cluster_keys : path.node_keys ?? [];
+      for (const key of keys) {
+        const id = rawToCluster.get(key) ?? key;
+        if (knownIds.has(id)) kept.add(id);
+      }
+    }
+    for (const edge of edges) {
+      if (edge.source === targetId && knownIds.has(edge.target)) kept.add(edge.target);
+      if (edge.target === targetId && knownIds.has(edge.source)) kept.add(edge.source);
+    }
+    if (target) {
+      for (const node of nodes) {
+        if (node.trust_boundary === target.trust_boundary) kept.add(node.id);
+      }
+    }
+  }
+  const keptNodes = nodes.filter((node) => kept.has(node.id));
+  const keptEdges = edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target));
+  return { nodes: keptNodes, edges: keptEdges };
+}
+
+function buildComplexBoundaryStubs(payload: GraphPayload, clusterIds: string[]): BoundaryStub[] {
+  const kept = new Set(clusterIds);
+  const nodeById = new Map(payload.nodes.map((node) => [node.id, node]));
+  const stubMap = new Map<string, BoundaryStub>();
+  for (const edge of payload.edges) {
+    const srcIn = kept.has(edge.source);
+    const dstIn = kept.has(edge.target);
+    if (srcIn === dstIn) continue;
+    const outsideId = srcIn ? edge.target : edge.source;
+    const outside = nodeById.get(outsideId);
+    const direction = srcIn ? "outbound" : "inbound";
+    const key = `${outsideId}|${direction}|${edge.label}`;
+    const existing = stubMap.get(key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      stubMap.set(key, {
+        node_key: outsideId,
+        label: outside?.label ?? outsideId,
+        trust_boundary: outside?.trust_boundary ?? "",
+        direction,
+        edge_label: edge.label,
+        edge_kind: edge.kind,
+        count: 1,
+      });
+    }
+  }
+  return Array.from(stubMap.values()).sort((a, b) =>
+    `${a.direction}|${a.trust_boundary}|${a.label}`.localeCompare(`${b.direction}|${b.trust_boundary}|${b.label}`),
+  );
+}
+
 function NodeDetailDrawer({
   project,
   node,
@@ -99,6 +256,7 @@ function NodeDetailDrawer({
   findingsLoading,
   findingsError,
   canWrite,
+  canOpenSubdiagram,
   onClose,
   onOpenSubdiagram,
   onVerifyFinding,
@@ -113,6 +271,7 @@ function NodeDetailDrawer({
   findingsLoading: boolean;
   findingsError: string | null;
   canWrite: boolean;
+  canOpenSubdiagram: boolean;
   onClose: () => void;
   onOpenSubdiagram: (id: string) => void;
   onVerifyFinding: (refId: string) => void;
@@ -121,6 +280,7 @@ function NodeDetailDrawer({
   onMerged: () => void;
 }) {
   const readOnly = !canWrite || project.status === "FINALIZED";
+  const [overrideOpen, setOverrideOpen] = useState(false);
   const nodeFindings = useMemo(() => {
     if (!findings) return [];
     const keys = new Set<string>([node.key, node.id, ...(node.member_keys ?? [])]);
@@ -151,7 +311,7 @@ function NodeDetailDrawer({
             {readOnly ? "Chế độ chỉ đọc — không thể ghi nhận xác minh." : "Chọn phát hiện để xác minh ngay tại đây."}
           </span>
           <div className="flex items-center gap-2">
-            {node.is_cluster ? (
+            {canOpenSubdiagram && node.is_cluster ? (
               <Button variant="primary" icon={<Waypoints className="h-4 w-4" />} onClick={() => onOpenSubdiagram(node.id)} data-testid="open-subdiagram">
                 Mở sơ đồ con
               </Button>
@@ -172,6 +332,7 @@ function NodeDetailDrawer({
             <Badge key={layer} tone="neutral">{LAYER_LABELS[layer] ?? layer}</Badge>
           ))}
           {node.member_count > 1 ? <Badge tone="primary">{node.member_count} thành phần</Badge> : null}
+          {node.is_complex ? <Badge tone="primary">{node.child_cluster_count ?? 0} khối con</Badge> : null}
           {node.is_crown_jewel ? (
             <Badge tone="critical">
               <Crown className="h-3 w-3" aria-hidden />
@@ -233,16 +394,7 @@ function NodeDetailDrawer({
           </div>
         ) : null}
 
-        <GraphOverridePanel
-          project={project}
-          node={node}
-          nodes={nodes}
-          canWrite={canWrite}
-          onChanged={onOverrideChanged}
-          onMerged={onMerged}
-        />
-
-        <div className="border-t border-subtle pt-4">
+        <div className="border-t border-subtle pt-4" data-testid="node-findings-section">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted">Phát hiện gắn với thành phần</h3>
             <Button variant="ghost" size="sm" icon={<RefreshCw className="h-3 w-3" />} onClick={onReloadFindings} disabled={findingsLoading}>
@@ -263,8 +415,8 @@ function NodeDetailDrawer({
               {nodeFindings.map((finding) => (
                 <li key={finding.finding_ref_id} className="rounded-lg border border-subtle bg-surface p-3" data-finding-ref={finding.finding_ref_id}>
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-[12.5px] font-medium text-ink">{finding.title}</p>
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                    <p className="min-w-0 flex-1 break-words text-[12.5px] font-medium text-ink">{finding.title}</p>
+                    <div className="flex min-w-0 max-w-[58%] flex-wrap items-center justify-end gap-1">
                       <SeverityBadge severity={finding.original_severity} />
                       {finding.residual_severity !== finding.original_severity ? <SeverityBadge severity={finding.residual_severity} /> : null}
                     </div>
@@ -313,6 +465,34 @@ function NodeDetailDrawer({
             </ul>
           )}
         </div>
+
+        <section className="border-t border-subtle pt-4" data-testid="node-override-accordion">
+          <button
+            type="button"
+            onClick={() => setOverrideOpen((value) => !value)}
+            aria-expanded={overrideOpen}
+            data-testid="node-override-toggle"
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1 text-left transition-colors hover:text-ink"
+          >
+            <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
+              Tùy chỉnh thủ công
+            </span>
+            <ChevronDown className={cn("h-4 w-4 text-muted transition-transform", overrideOpen && "rotate-180")} aria-hidden />
+          </button>
+          {overrideOpen ? (
+            <div className="mt-3">
+              <GraphOverridePanel
+                project={project}
+                node={node}
+                nodes={nodes}
+                canWrite={canWrite}
+                onChanged={onOverrideChanged}
+                onMerged={onMerged}
+              />
+            </div>
+          ) : null}
+        </section>
       </div>
     </Drawer>
   );
@@ -418,7 +598,7 @@ function EdgeDetailDrawer({
       <div className="space-y-5">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={inferred ? "medium" : "pass"}>
-            {inferred ? "Suy luận [Inferred]" : edge.provenance === "INFERRED" ? "Suy luận đã xác nhận" : "Quan sát được"}
+            {inferred ? "Suy luận [Inferred]" : edge.provenance === "INFERRED" ? "Suy luận đã xác nhận" : edge.provenance === "MANUAL_VERIFIED" ? "Xác nhận thủ công" : "Quan sát được"}
           </Badge>
           <Badge tone={edge.status === "CONFIRMED" ? "pass" : "neutral"}>
             {edge.status === "CONFIRMED" ? "Đã xác nhận" : edge.status === "DISMISSED" ? "Đã bỏ" : "Đang hiệu lực"}
@@ -500,6 +680,8 @@ export function DiagramPage({ project }: { project: Project }) {
   const refreshProject = useProjectStore((s) => s.refresh);
   const [mode, setMode] = useState<DiagramMode>("standard");
   const [activeLayers, setActiveLayers] = useState<Layer[]>(ALL_LAYERS);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [focus, setFocus] = useState<FocusState>(null);
   const [subcluster, setSubcluster] = useState<GraphNode | null>(null);
   const [payload, setPayload] = useState<GraphPayload | null>(null);
   const [subPayload, setSubPayload] = useState<SubdiagramPayload | null>(null);
@@ -522,11 +704,14 @@ export function DiagramPage({ project }: { project: Project }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const layersKey = activeLayers.join(",");
+  const focusKey = focus ? `${focus.type}:${focus.value}` : "";
 
   useEffect(() => {
     setSubcluster(null);
     setMode("standard");
     setActiveLayers(ALL_LAYERS);
+    setFocus(null);
+    setFilterOpen(false);
     setFindings(null);
     setPayload(null);
     setSubPayload(null);
@@ -536,13 +721,19 @@ export function DiagramPage({ project }: { project: Project }) {
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     setError(null);
+    if (subcluster?.is_complex) {
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+    setLoading(true);
     const request = subcluster
       ? api.graph.subdiagram(project.id, subcluster.id)
       : api.graph.get(project.id, {
           layers: activeLayers.length === ALL_LAYERS.length ? undefined : layersKey,
-          view: mode === "report" ? "report" : "standard",
+          view: mode === "report" && !focus ? "report" : "standard",
         });
     request
       .then((res) => {
@@ -559,10 +750,35 @@ export function DiagramPage({ project }: { project: Project }) {
     return () => {
       cancelled = true;
     };
-  }, [project.id, subcluster, activeLayers.length, layersKey, mode, refreshTick]);
+  }, [project.id, subcluster, activeLayers.length, layersKey, mode, focusKey, refreshTick]);
 
-  const model = useMemo(() => {
-    if (subcluster && subPayload) {
+  const model = useMemo<ViewModel | null>(() => {
+    if (subcluster) {
+      if (subcluster.is_complex) {
+        if (!payload) return null;
+        const ids = new Set(subcluster.cluster_ids ?? []);
+        const nodes = payload.nodes
+          .filter((node) => ids.has(node.id))
+          .map((node) => ({ ...node, display_name: node.display_name ?? node.label }));
+        const kept = new Set(nodes.map((node) => node.id));
+        const edges = payload.edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target));
+        const boundaries = buildBoundaries(nodes);
+        const boundaryStubs = buildComplexBoundaryStubs(payload, Array.from(kept));
+        return {
+          nodes,
+          edges,
+          boundaries,
+          attackPaths: payload.attack_paths,
+          lint: [] as LintIssue[],
+          isSubdiagram: true,
+          frameTitle: subcluster.label,
+          frameless: false,
+          boundaryStubs,
+          breadcrumbLabel: subcluster.label,
+          topologyInsufficient: (payload.topology_status ?? payload.attack_paths.summary.topology_status) === "INSUFFICIENT_TOPOLOGY",
+        };
+      }
+      if (!subPayload) return null;
       const nodes = subPayload.nodes.map((node) => ({ ...node, display_name: node.display_name ?? node.label }));
       return {
         nodes,
@@ -574,16 +790,62 @@ export function DiagramPage({ project }: { project: Project }) {
             cluster_ids: nodes.map((node) => node.id),
             layers: Array.from(new Set(nodes.map((node) => node.layer))),
             cluster_count: nodes.length,
-            member_count: nodes.length,
+            member_count: nodes.reduce((sum, node) => sum + (node.member_count || 1), 0),
           },
         ],
         attackPaths: subPayload.attack_paths,
         lint: [] as LintIssue[],
         isSubdiagram: true,
         frameTitle: subPayload.cluster.label,
+        frameless: false,
+        boundaryStubs: subPayload.boundary_stubs ?? [],
+        breadcrumbLabel: subPayload.cluster.label,
+        topologyInsufficient: subPayload.attack_paths.summary.topology_status === "INSUFFICIENT_TOPOLOGY",
       };
     }
     if (!payload) return null;
+    const topologyInsufficient = (payload.topology_status ?? payload.attack_paths.summary.topology_status) === "INSUFFICIENT_TOPOLOGY";
+    if (focus) {
+      const filtered = buildFocusView(payload, focus);
+      return {
+        nodes: filtered.nodes,
+        edges: filtered.edges,
+        boundaries: buildBoundaries(filtered.nodes),
+        attackPaths: payload.attack_paths,
+        lint: payload.lint,
+        isSubdiagram: false,
+        frameless: false,
+        boundaryStubs: [],
+        topologyInsufficient,
+      };
+    }
+    if (mode === "standard" && payload.level0) {
+      return {
+        nodes: payload.level0.nodes,
+        edges: payload.level0.edges,
+        boundaries: payload.level0.boundaries,
+        attackPaths: payload.attack_paths,
+        lint: payload.lint,
+        isSubdiagram: false,
+        frameless: payload.level0.frameless,
+        boundaryStubs: [],
+        topologyInsufficient,
+      };
+    }
+    if (mode === "attack") {
+      const attackView = buildAttackView(payload);
+      return {
+        nodes: attackView.nodes,
+        edges: attackView.edges,
+        boundaries: buildBoundaries(attackView.nodes),
+        attackPaths: payload.attack_paths,
+        lint: payload.lint,
+        isSubdiagram: false,
+        frameless: false,
+        boundaryStubs: [],
+        topologyInsufficient,
+      };
+    }
     return {
       nodes: payload.nodes,
       edges: payload.edges,
@@ -591,9 +853,11 @@ export function DiagramPage({ project }: { project: Project }) {
       attackPaths: payload.attack_paths,
       lint: payload.lint,
       isSubdiagram: false,
-      frameTitle: undefined,
+      frameless: false,
+      boundaryStubs: [],
+      topologyInsufficient,
     };
-  }, [payload, subPayload, subcluster]);
+  }, [payload, subPayload, subcluster, mode, focus]);
 
   useEffect(() => {
     if (!model) {
@@ -601,6 +865,7 @@ export function DiagramPage({ project }: { project: Project }) {
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
     setLayoutBuilding(true);
     buildDiagramLayout({
       nodes: model.nodes,
@@ -608,6 +873,8 @@ export function DiagramPage({ project }: { project: Project }) {
       boundaries: model.boundaries,
       subdiagram: model.isSubdiagram,
       frameTitle: model.frameTitle,
+      frameless: model.frameless,
+      signal: controller.signal,
     })
       .then((result) => {
         if (cancelled) return;
@@ -615,12 +882,13 @@ export function DiagramPage({ project }: { project: Project }) {
         setLayoutBuilding(false);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || controller.signal.aborted) return;
         setLayoutBuilding(false);
         setError(errorMessage(err));
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [model]);
 
@@ -628,7 +896,7 @@ export function DiagramPage({ project }: { project: Project }) {
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
     setVerifyFindingRef(null);
-  }, [subcluster, mode === "report", layersKey]);
+  }, [subcluster, mode, layersKey, focusKey]);
 
   const selectedNode = useMemo(
     () => (selectedNodeId && model ? model.nodes.find((node) => node.id === selectedNodeId) ?? null : null),
@@ -663,6 +931,8 @@ export function DiagramPage({ project }: { project: Project }) {
     }
   }, [selectedNodeId, findings, findingsLoading, loadFindings]);
 
+  const canOpenSubdiagram = !subcluster && !focus && mode === "standard" && Boolean(payload?.level0);
+
   const attackOverlay = useMemo(() => {
     const nodeIds = new Set<string>();
     const edgeIds = new Set<string>();
@@ -675,26 +945,27 @@ export function DiagramPage({ project }: { project: Project }) {
       for (const memberKey of node.member_keys ?? []) rawToId.set(memberKey, node.id);
     }
     for (const path of paths) {
-      const pathNodeKeys = model.isSubdiagram ? path.node_keys : path.cluster_keys ?? path.node_keys;
-      for (const key of pathNodeKeys) nodeIds.add(rawToId.get(key) ?? key);
-      for (const step of path.steps ?? []) {
-        const fromId = rawToId.get(step.from_key) ?? step.from_key;
-        const toId = rawToId.get(step.to_key) ?? step.to_key;
+      const pathNodeKeys = model.isSubdiagram ? path.node_keys : path.cluster_keys?.length ? path.cluster_keys : path.node_keys ?? [];
+      for (const key of pathNodeKeys) {
+        const id = rawToId.get(key) ?? key;
+        if (model.nodes.some((node) => node.id === id)) nodeIds.add(id);
+      }
+      const pairs: [string, string][] = [];
+      if (model.isSubdiagram && (path.steps ?? []).length > 0) {
+        for (const step of path.steps ?? []) pairs.push([step.from_key, step.to_key]);
+      } else {
+        for (let index = 0; index < pathNodeKeys.length - 1; index += 1) {
+          pairs.push([pathNodeKeys[index], pathNodeKeys[index + 1]]);
+        }
+      }
+      for (const [fromKey, toKey] of pairs) {
+        const fromId = rawToId.get(fromKey) ?? fromKey;
+        const toId = rawToId.get(toKey) ?? toKey;
         if (fromId === toId) continue;
         const matched = model.edges.find(
           (edge) => (edge.source === fromId && edge.target === toId) || (edge.source === toId && edge.target === fromId),
         );
         if (matched) edgeIds.add(matched.id);
-      }
-      if ((path.steps ?? []).length === 0) {
-        for (let index = 0; index < pathNodeKeys.length - 1; index += 1) {
-          const fromId = rawToId.get(pathNodeKeys[index]) ?? pathNodeKeys[index];
-          const toId = rawToId.get(pathNodeKeys[index + 1]) ?? pathNodeKeys[index + 1];
-          const matched = model.edges.find(
-            (edge) => (edge.source === fromId && edge.target === toId) || (edge.source === toId && edge.target === fromId),
-          );
-          if (matched) edgeIds.add(matched.id);
-        }
       }
     }
     return { nodeIds, edgeIds };
@@ -703,19 +974,26 @@ export function DiagramPage({ project }: { project: Project }) {
   const whatIfOverlay = useMemo(() => {
     const nodeIds = new Set<string>();
     const edgeIds = new Set<string>();
-    if (!payload || !whatIfResult) return { nodeIds, edgeIds };
-    const rawToId = new Map<string, string>();
-    for (const node of payload.nodes) {
-      rawToId.set(node.id, node.id);
-      rawToId.set(node.key, node.id);
-      for (const memberKey of node.member_keys ?? []) rawToId.set(memberKey, node.id);
+    if (!payload || !whatIfResult || !model) return { nodeIds, edgeIds };
+    const modelNodeById = new Map(model.nodes.map((node) => [node.id, node]));
+    const rawToCluster = clusterIdMap(payload.nodes);
+    const clusterToModel = new Map<string, string>();
+    for (const node of model.nodes) {
+      clusterToModel.set(node.id, node.id);
+      for (const cid of node.cluster_ids ?? []) clusterToModel.set(cid, node.id);
     }
+    const resolveNode = (key: string | null | undefined): string | null => {
+      if (!key) return null;
+      if (modelNodeById.has(key)) return key;
+      const clusterId = rawToCluster.get(key) ?? key;
+      const modelId = clusterToModel.get(clusterId) ?? clusterId;
+      return modelNodeById.has(modelId) ? modelId : null;
+    };
     const addEdge = (fromKey: string | null | undefined, toKey: string | null | undefined) => {
-      if (!fromKey || !toKey) return;
-      const fromId = rawToId.get(fromKey) ?? fromKey;
-      const toId = rawToId.get(toKey) ?? toKey;
-      if (fromId === toId) return;
-      const matched = payload.edges.find(
+      const fromId = resolveNode(fromKey);
+      const toId = resolveNode(toKey);
+      if (!fromId || !toId || fromId === toId) return;
+      const matched = model.edges.find(
         (edge) => (edge.source === fromId && edge.target === toId) || (edge.source === toId && edge.target === fromId),
       );
       if (matched) edgeIds.add(matched.id);
@@ -723,8 +1001,8 @@ export function DiagramPage({ project }: { project: Project }) {
     for (const path of whatIfResult.eliminated_paths) {
       const keys = path.cluster_keys && path.cluster_keys.length > 0 ? path.cluster_keys : path.node_keys ?? [];
       for (const key of keys) {
-        const id = rawToId.get(key) ?? key;
-        if (payload.nodes.some((node) => node.id === id)) nodeIds.add(id);
+        const id = resolveNode(key);
+        if (id) nodeIds.add(id);
       }
       for (const step of path.steps ?? []) addEdge(step.from_key, step.to_key);
       if ((path.steps ?? []).length === 0) {
@@ -732,20 +1010,23 @@ export function DiagramPage({ project }: { project: Project }) {
       }
     }
     return { nodeIds, edgeIds };
-  }, [payload, whatIfResult]);
+  }, [payload, whatIfResult, model]);
 
   const openSubdiagram = (nodeId: string) => {
-    if (!model) return;
+    if (!model || !canOpenSubdiagram) return;
     const node = model.nodes.find((item) => item.id === nodeId);
     if (!node || !node.is_cluster) return;
+    setSubPayload(null);
     setSubcluster(node);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
     setVerifyFindingRef(null);
+    setFilterOpen(false);
   };
 
   const exitSubdiagram = () => {
     setSubcluster(null);
+    setSubPayload(null);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
     setVerifyFindingRef(null);
@@ -762,7 +1043,11 @@ export function DiagramPage({ project }: { project: Project }) {
   };
 
   const exportName = (extension: string) => {
-    const suffix = subcluster ? `-${slugify(subcluster.label) || "chi-tiet"}` : "";
+    const suffix = subcluster
+      ? `-${slugify(subcluster.label) || "chi-tiet"}`
+      : focus
+        ? `-loc-${slugify(focus.label) || "loc"}`
+        : "";
     return `evat-${slugify(project.code) || "du-an"}-diagram${suffix}.${extension}`;
   };
 
@@ -807,158 +1092,315 @@ export function DiagramPage({ project }: { project: Project }) {
     }
   };
 
-  const menuItems: MenuItem[] = [
-    { label: "Xuất SVG", icon: <FileImage className="h-3.5 w-3.5" />, onClick: handleExportSvg, disabled: !layout || layout.nodes.length === 0 },
-    { label: "Xuất PNG", icon: <ImageIcon className="h-3.5 w-3.5" />, onClick: () => void handleExportPng(), disabled: !layout || layout.nodes.length === 0 },
-    ...(!subcluster
-      ? [{ label: "Xuất Draw.io", icon: <Workflow className="h-3.5 w-3.5" />, onClick: () => void handleExportDrawio(), disabled: loading }]
-      : []),
-    { label: "Xem JSON dữ liệu", icon: <FileJson2 className="h-3.5 w-3.5" />, onClick: () => setJsonOpen(true), disabled: !jsonPayload, dividerBefore: true },
-    { label: "Căn lại khung", icon: <Maximize2 className="h-3.5 w-3.5" />, onClick: () => setFitNonce((value) => value + 1), disabled: !layout },
-  ];
-
   const stats = payload?.stats;
-  const attackPaths = model?.attackPaths;
+  const attackPaths = model?.attackPaths ?? payload?.attack_paths;
   const lint = model?.lint ?? [];
   const lintWarnings = lint.filter((item) => item.severity === "WARNING").length;
+  const topologyInsufficient = Boolean(model?.topologyInsufficient || (payload?.topology_status ?? payload?.attack_paths.summary.topology_status) === "INSUFFICIENT_TOPOLOGY");
+
+  const menuItems: MenuItem[] = [
+    {
+      label: "Làm mới",
+      icon: <RefreshCw className="h-3.5 w-3.5" />,
+      onClick: () => setRefreshTick((value) => value + 1),
+      disabled: loading,
+      testId: "diagram-refresh",
+    },
+    {
+      label: lint.length > 0 ? `Cảnh báo sơ đồ (${lint.length})` : "Cảnh báo sơ đồ",
+      icon: lintWarnings > 0 ? <AlertTriangle className="h-3.5 w-3.5" /> : <CheckCircle2 className="h-3.5 w-3.5" />,
+      onClick: () => setLintOpen(true),
+      testId: "diagram-lint-button",
+    },
+    {
+      label: "Xuất PNG",
+      icon: <ImageIcon className="h-3.5 w-3.5" />,
+      onClick: () => void handleExportPng(),
+      disabled: !layout || layout.nodes.length === 0,
+      dividerBefore: true,
+      testId: "diagram-export-png",
+    },
+    {
+      label: "Xuất SVG",
+      icon: <FileImage className="h-3.5 w-3.5" />,
+      onClick: handleExportSvg,
+      disabled: !layout || layout.nodes.length === 0,
+      testId: "diagram-export-svg",
+    },
+    ...(!subcluster
+      ? [
+          {
+            label: "Xuất Draw.io",
+            icon: <Workflow className="h-3.5 w-3.5" />,
+            onClick: () => void handleExportDrawio(),
+            disabled: loading,
+            testId: "diagram-export-drawio",
+          },
+        ]
+      : []),
+    {
+      label: "Xem JSON dữ liệu",
+      icon: <FileJson2 className="h-3.5 w-3.5" />,
+      onClick: () => setJsonOpen(true),
+      disabled: !jsonPayload,
+      dividerBefore: true,
+      testId: "diagram-json-open",
+    },
+    {
+      label: "Đặt lại bố cục",
+      icon: <Maximize2 className="h-3.5 w-3.5" />,
+      onClick: () => setFitNonce((value) => value + 1),
+      disabled: !layout,
+      dividerBefore: true,
+      testId: "diagram-reset-layout",
+    },
+  ];
+
+  const crownOptions = useMemo(
+    () => (payload ? payload.nodes.filter((node) => node.is_crown_jewel).sort((a, b) => a.label.localeCompare(b.label)) : []),
+    [payload],
+  );
+  const boundaryOptions = useMemo(() => {
+    if (!payload) return [];
+    const names = payload.boundaries.map((boundary) => boundary.trust_boundary || boundary.name).filter(Boolean);
+    return Array.from(new Set(names)).sort((a, b) => a.localeCompare(b));
+  }, [payload]);
 
   const selectedFinding = verifyFindingRef && findings ? findings.find((item) => item.finding_ref_id === verifyFindingRef) ?? null : null;
   const selectedSource = selectedEdge && model ? model.nodes.find((node) => node.id === selectedEdge.source) ?? null : null;
   const selectedTarget = selectedEdge && model ? model.nodes.find((node) => node.id === selectedEdge.target) ?? null : null;
 
+  const attackBadge = (() => {
+    if (topologyInsufficient) return <Badge tone="medium">Chưa đủ dữ liệu topology</Badge>;
+    const count = attackPaths?.paths.length ?? 0;
+    return (
+      <Badge tone={count > 0 ? "high" : "pass"}>
+        <ShieldAlert className="h-3 w-3" aria-hidden />
+        {count > 0 ? `${count} đường tấn công` : "Không còn đường tấn công"}
+      </Badge>
+    );
+  })();
+
+  const breadcrumb = model?.breadcrumbLabel ? (
+    <div
+      data-testid="diagram-breadcrumb"
+      className="pointer-events-auto inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface/95 px-2.5 py-1 text-[11px] font-medium text-ink shadow-sm"
+    >
+      <button type="button" onClick={exitSubdiagram} className="text-primary hover:underline" data-testid="breadcrumb-root">
+        Tổng quan
+      </button>
+      <span className="text-muted"> / </span>
+      <span className="max-w-[260px] truncate" title={model.breadcrumbLabel}>
+        {model.breadcrumbLabel}
+      </span>
+    </div>
+  ) : undefined;
+
+  const focusPill = focus && !subcluster && model ? (
+    <div
+      data-testid="focus-pill"
+      className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-surface/95 px-2.5 py-1 text-[11px] font-medium text-primary shadow-sm"
+    >
+      <span>
+        Đang lọc: {focus.label} ({model.nodes.length}/{payload?.nodes.length ?? 0} khối)
+      </span>{" "}
+      <button
+        type="button"
+        onClick={() => setFocus(null)}
+        aria-label="Bỏ lọc"
+        data-testid="focus-clear"
+        className="rounded-full px-1 text-[13px] leading-none text-primary hover:bg-primary/10"
+      >
+        ×
+      </button>
+    </div>
+  ) : undefined;
+
+  const boundaryStubs = model && model.boundaryStubs.length > 0 ? (
+    <div
+      data-testid="boundary-stubs"
+      className="rounded-lg border border-dashed border-subtle bg-surface/90 p-2 shadow-sm backdrop-blur-sm"
+    >
+      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Cổng biên</p>
+      <div className="flex flex-wrap gap-1.5">
+        {model.boundaryStubs.slice(0, 8).map((stub, index) => (
+          <span
+            key={`${stub.node_key}-${stub.direction}-${stub.edge_label}-${index}`}
+            className="inline-flex max-w-full items-center gap-1 rounded-full border border-subtle bg-canvas/70 px-2 py-0.5 text-[10px] text-muted"
+            title={`${stub.direction === "outbound" ? "Ra" : "Vào"} · ${stub.edge_label}`}
+          >
+            <span className="text-primary">↔</span>
+            <span className="max-w-[150px] truncate font-medium text-ink">{stub.label}</span>
+            {stub.trust_boundary ? <span className="max-w-[80px] truncate">· {stub.trust_boundary}</span> : null}
+          </span>
+        ))}
+        {model.boundaryStubs.length > 8 ? <span className="text-[10px] text-muted">+{model.boundaryStubs.length - 8}</span> : null}
+      </div>
+    </div>
+  ) : undefined;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas" data-testid="diagram-page">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-subtle bg-surface px-4 py-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          {subcluster ? (
-            <Button variant="ghost" size="sm" icon={<ArrowLeft className="h-3.5 w-3.5" />} onClick={exitSubdiagram} data-testid="subdiagram-back">
-              Sơ đồ tổng
-            </Button>
-          ) : null}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate text-[15px] font-semibold text-ink">
-                {subcluster ? `Chi tiết · ${subcluster.label}` : project.name}
-              </h1>
-              {subcluster ? <Badge tone="primary">Sơ đồ con</Badge> : <Badge tone={project.status === "FINALIZED" ? "pass" : "neutral"}>{project.status}</Badge>}
-              {!subcluster && mode === "attack" ? (
-                <Badge tone={attackPaths && attackPaths.paths.length > 0 ? "high" : "pass"}>
-                  <ShieldAlert className="h-3 w-3" aria-hidden />
-                  {attackPaths && attackPaths.paths.length > 0 ? `${attackPaths.paths.length} đường tấn công` : "Không còn đường tấn công"}
-                </Badge>
-              ) : null}
-              {!subcluster && mode === "report" ? <Badge tone="primary">Thu gọn báo cáo</Badge> : null}
-            </div>
-            <p className="mt-0.5 truncate text-[11px] text-muted">
-              {subcluster
-                ? `${subcluster.trust_boundary} · ${model?.nodes.length ?? 0} thành phần bên trong khối`
-                : stats
-                  ? `${stats.clusters} khối · ${stats.edges} luồng · ${stats.active_findings} phát hiện · ${stats.crown_jewels} Crown Jewel · ${stats.outliers} outlier`
-                  : "Đang tải thống kê đồ thị…"}
-            </p>
-          </div>
+      <div
+        className="flex flex-nowrap items-center justify-between gap-2 border-b border-subtle bg-surface px-3 py-2"
+        data-testid="diagram-header"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1
+            className="truncate text-[14px] font-semibold text-ink"
+            title={
+              stats
+                ? `${project.name} · ${stats.clusters} khối · ${stats.edges} luồng · ${stats.active_findings} phát hiện · ${stats.crown_jewels} Crown Jewel`
+                : project.name
+            }
+          >
+            {project.name}
+          </h1>
+          <Badge tone={project.status === "FINALIZED" ? "pass" : "neutral"}>{project.status}</Badge>
+          {subcluster ? <Badge tone="primary">Sơ đồ con</Badge> : null}
+          {!subcluster && mode === "attack" ? attackBadge : null}
+          {!subcluster && mode === "report" ? <Badge tone="primary">Thu gọn</Badge> : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {!subcluster ? (
-            <>
-              <div className="flex items-center overflow-hidden rounded-lg border border-subtle bg-canvas/50 p-0.5" role="group" aria-label="Chế độ xem sơ đồ">
-                {(
-                  [
-                    { id: "standard", label: "DFD Chuẩn" },
-                    { id: "attack", label: "Attack Path" },
-                    { id: "report", label: "Thu gọn báo cáo" },
-                  ] as { id: DiagramMode; label: string }[]
-                ).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`diagram-mode-${item.id}`}
-                    aria-pressed={mode === item.id}
-                    onClick={() => setMode(item.id)}
-                    className={cn(
-                      "h-7 rounded-md px-2.5 text-[12px] font-medium transition-colors",
-                      mode === item.id ? "bg-primary text-primary-fg shadow-sm" : "text-muted hover:text-ink",
-                    )}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
+        <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
+          <div className="flex items-center overflow-hidden rounded-lg border border-subtle bg-canvas/50 p-0.5" role="group" aria-label="Chế độ xem sơ đồ">
+            {MODE_ITEMS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`diagram-mode-${item.id}`}
+                aria-pressed={mode === item.id}
+                disabled={Boolean(subcluster)}
+                onClick={() => setMode(item.id)}
+                className={cn(
+                  "h-7 rounded-md px-2 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+                  mode === item.id ? "bg-primary text-primary-fg shadow-sm" : "text-muted hover:text-ink",
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
 
-              <div className="flex items-center gap-1" role="group" aria-label="Lớp dữ liệu">
-                {ALL_LAYERS.map((layer) => {
-                  const active = activeLayers.includes(layer);
-                  const onlyOne = active && activeLayers.length === 1;
-                  return (
-                    <button
-                      key={layer}
-                      type="button"
-                      data-testid={`layer-toggle-${layer}`}
-                      aria-pressed={active}
-                      disabled={onlyOne}
-                      title={onlyOne ? "Cần giữ ít nhất một lớp" : `Bật/tắt lớp ${LAYER_NAMES[layer]}`}
-                      onClick={() => toggleLayer(layer)}
-                      className={cn(
-                        "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium transition-colors",
-                        active
-                          ? "border-primary/35 bg-primary/10 text-primary"
-                          : "border-subtle bg-surface text-muted hover:text-ink",
-                        onlyOne && "cursor-not-allowed opacity-70",
-                      )}
-                    >
-                      <span className={cn("h-1.5 w-1.5 rounded-full", active ? "bg-primary" : "bg-muted/40")} />
-                      {LAYER_NAMES[layer]}
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : null}
-
-          {!subcluster ? (
+          <div className="relative">
             <Button
               variant="secondary"
               size="sm"
-              icon={<FlaskConical className="h-3.5 w-3.5" />}
-              onClick={() => setWhatIfOpen(true)}
-              disabled={!payload || loading}
-              data-testid="what-if-open"
+              icon={<Filter className="h-3.5 w-3.5" />}
+              onClick={() => setFilterOpen((value) => !value)}
+              aria-expanded={filterOpen}
+              disabled={Boolean(subcluster)}
+              data-testid="diagram-filter-button"
             >
-              What-If
+              Lọc ▾
             </Button>
-          ) : null}
-
-          {!subcluster ? (
-            <button
-              type="button"
-              data-testid="diagram-lint-button"
-              onClick={() => setLintOpen(true)}
-              className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors",
-                lintWarnings > 0
-                  ? "border-warn/35 bg-warn/10 text-warn hover:bg-warn/15"
-                  : "border-subtle bg-surface text-muted hover:text-ink",
-              )}
-              title="Kiểm tra chất lượng sơ đồ"
-            >
-              {lintWarnings > 0 ? <AlertTriangle className="h-3.5 w-3.5" aria-hidden /> : <CheckCircle2 className="h-3.5 w-3.5 text-pass" aria-hidden />}
-              {lint.length > 0 ? `${lint.length} cảnh báo` : "Sơ đồ sạch"}
-            </button>
-          ) : null}
+            {filterOpen && !subcluster ? (
+              <div
+                data-testid="diagram-filter-popover"
+                className="absolute right-0 z-40 mt-1 w-[286px] rounded-lg border border-subtle bg-surface p-3 shadow-xl"
+              >
+                <div>
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">Lớp dữ liệu</p>
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lớp dữ liệu">
+                    {ALL_LAYERS.map((layer) => {
+                      const active = activeLayers.includes(layer);
+                      const onlyOne = active && activeLayers.length === 1;
+                      return (
+                        <button
+                          key={layer}
+                          type="button"
+                          data-testid={`layer-toggle-${layer}`}
+                          aria-pressed={active}
+                          disabled={onlyOne}
+                          title={onlyOne ? "Cần giữ ít nhất một lớp" : `Bật/tắt lớp ${LAYER_NAMES[layer]}`}
+                          onClick={() => toggleLayer(layer)}
+                          className={cn(
+                            "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors",
+                            active
+                              ? "border-primary/35 bg-primary/10 text-primary"
+                              : "border-subtle bg-surface text-muted hover:text-ink",
+                            onlyOne && "cursor-not-allowed opacity-70",
+                          )}
+                        >
+                          <span className={cn("h-1.5 w-1.5 rounded-full", active ? "bg-primary" : "bg-muted/40")} />
+                          {LAYER_NAMES[layer]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="mt-3 border-t border-subtle pt-3">
+                  <label htmlFor="diagram-focus-select" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    Focus Crown Jewel / Trust Boundary
+                  </label>
+                  <Select
+                    id="diagram-focus-select"
+                    data-testid="focus-select"
+                    value={focusKey}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      if (!value) {
+                        setFocus(null);
+                        return;
+                      }
+                      const separator = value.indexOf(":");
+                      const kind = value.slice(0, separator);
+                      const target = value.slice(separator + 1);
+                      if (kind === "crown") {
+                        const node = payload?.nodes.find((item) => item.id === target);
+                        setFocus({ type: "crown", value: target, label: node?.label ?? target });
+                      } else if (kind === "boundary") {
+                        setFocus({ type: "boundary", value: target, label: target });
+                      }
+                      setFilterOpen(false);
+                    }}
+                  >
+                    <option value="">Không lọc</option>
+                    <optgroup label="Crown Jewel">
+                      {crownOptions.map((node) => (
+                        <option key={node.id} value={`crown:${node.id}`}>
+                          {node.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Trust Boundary / Zone">
+                      {boundaryOptions.map((name) => (
+                        <option key={name} value={`boundary:${name}`}>
+                          {name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </Select>
+                  {focus ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="mt-2 w-full"
+                      onClick={() => {
+                        setFocus(null);
+                        setFilterOpen(false);
+                      }}
+                      data-testid="focus-clear-menu"
+                    >
+                      Bỏ lọc hiện tại
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
 
           <Button
             variant="secondary"
-            size="icon"
-            onClick={() => setRefreshTick((value) => value + 1)}
-            aria-label="Tải lại sơ đồ"
-            title="Tải lại sơ đồ"
-            data-testid="diagram-refresh"
-            disabled={loading}
+            size="sm"
+            icon={<FlaskConical className="h-3.5 w-3.5" />}
+            onClick={() => setWhatIfOpen(true)}
+            disabled={!payload || loading}
+            data-testid="what-if-open"
           >
-            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+            What-If
           </Button>
-          <MoreMenu items={menuItems} testId="diagram-more-menu" />
+          <MoreMenu items={menuItems} testId="diagram-more-menu" buttonClassName="!h-8 !w-8" />
         </div>
       </div>
 
@@ -981,15 +1423,31 @@ export function DiagramPage({ project }: { project: Project }) {
           <div className="flex h-full items-center justify-center p-6">
             <EmptyState
               icon={<Waypoints className="h-5 w-5" />}
-              title={subcluster ? "Khối này không có thành phần nào để hiển thị" : "Chưa có dữ liệu để dựng sơ đồ"}
+              title={
+                topologyInsufficient && !subcluster
+                  ? TOPOLOGY_INSUFFICIENT_TEXT
+                  : subcluster
+                    ? "Khối này không có thành phần nào để hiển thị"
+                    : mode === "attack"
+                      ? "Không còn đường tấn công sống sót"
+                      : "Chưa có dữ liệu để dựng sơ đồ"
+              }
               description={
-                subcluster
-                  ? "Quay lại sơ đồ tổng hoặc kiểm tra lại dữ liệu đã nạp."
-                  : "Hãy nạp ít nhất một nguồn dữ liệu (Nessus, Kubernetes, mạng hoặc AD) để EVAT dựng đồ thị và sơ đồ DFD."
+                topologyInsufficient && !subcluster
+                  ? "Cần bổ sung luồng dữ liệu, điểm vào External và Crown Jewel để mô phỏng đường tấn công."
+                  : subcluster
+                    ? "Quay lại sơ đồ tổng hoặc kiểm tra lại dữ liệu đã nạp."
+                    : mode === "attack"
+                      ? "Theo dữ liệu và xác minh hiện tại, không còn đường tấn công sống sót tới Crown Jewel."
+                      : "Hãy nạp ít nhất một nguồn dữ liệu (Nessus, Kubernetes, mạng hoặc AD) để EVAT dựng đồ thị và sơ đồ DFD."
               }
               action={
                 subcluster ? (
                   <Button onClick={exitSubdiagram}>Quay lại sơ đồ tổng</Button>
+                ) : mode === "attack" ? (
+                  <Button variant="secondary" onClick={() => setMode("standard")}>
+                    Về tổng quan
+                  </Button>
                 ) : (
                   <Button variant="primary" onClick={() => navigate(`/projects/${project.id}/ingest`)}>
                     Nạp dữ liệu ngay
@@ -1017,20 +1475,31 @@ export function DiagramPage({ project }: { project: Project }) {
                 setSelectedNodeId(null);
                 setSelectedEdgeId(id);
               }}
-              onOpenSubdiagram={subcluster ? undefined : openSubdiagram}
-              fitKey={`${fitNonce}:${subcluster ? subcluster.id : "main"}`}
+              onOpenSubdiagram={canOpenSubdiagram ? openSubdiagram : undefined}
+              fitKey={`${fitNonce}:${subcluster ? subcluster.id : "main"}:${mode}:${focusKey}:${layersKey}`}
               svgRef={svgRef}
+              breadcrumb={breadcrumb}
+              focusPill={focusPill}
+              boundaryStubs={boundaryStubs}
             />
             {(loading || layoutBuilding) && (
-              <div className="pointer-events-none absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-2 rounded-full border border-subtle bg-surface/95 px-3 py-1.5 text-[11px] font-medium text-muted shadow-sm">
+              <div className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-subtle bg-surface/95 px-3 py-1.5 text-[11px] font-medium text-muted shadow-sm">
                 <RefreshCw className="h-3 w-3 animate-spin" aria-hidden />
                 Đang cập nhật sơ đồ…
               </div>
             )}
+            {topologyInsufficient && !subcluster && model.nodes.length > 0 ? (
+              <div
+                data-testid="topology-insufficient-notice"
+                className="absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-lg border border-warn/40 bg-surface/95 px-3 py-1.5 text-[11px] font-medium text-warn shadow-sm"
+              >
+                {TOPOLOGY_INSUFFICIENT_TEXT}
+              </div>
+            ) : null}
             {whatIfResult ? (
               <div
                 data-testid="what-if-result-banner"
-                className="absolute left-4 top-3 z-10 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 rounded-lg border border-pass/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-sm"
+                className="absolute bottom-4 left-4 z-10 flex max-w-[calc(100%-6.5rem)] flex-wrap items-center gap-2 rounded-lg border border-pass/40 bg-surface/95 px-3 py-1.5 text-[11px] text-ink shadow-sm"
               >
                 <Badge tone="pass">What-If: đã triệt tiêu {whatIfResult.paths_eliminated} đường</Badge>
                 <span className="text-muted">Nét đứt xanh trên sơ đồ thể hiện đường bị loại bỏ ({whatIfResult.paths_before} → {whatIfResult.paths_after}).</span>
@@ -1056,11 +1525,12 @@ export function DiagramPage({ project }: { project: Project }) {
           key={selectedNode.id}
           project={project}
           node={selectedNode}
-          nodes={model?.nodes ?? payload?.nodes ?? []}
+          nodes={payload?.nodes ?? model?.nodes ?? []}
           findings={findings}
           findingsLoading={findingsLoading}
           findingsError={findingsError}
           canWrite={canWrite}
+          canOpenSubdiagram={canOpenSubdiagram}
           onClose={() => setSelectedNodeId(null)}
           onOpenSubdiagram={(id) => {
             setSelectedNodeId(null);

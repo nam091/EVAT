@@ -431,8 +431,9 @@ def compute_clusters(
     cluster_edges: list[dict[str, Any]] = []
     for group_key, items in sorted(edge_groups.items(), key=lambda kv: tuple(str(x) for x in kv[0])):
         src_cluster, dst_cluster, kind, label, provenance = group_key
+        any_manual = any(str(e.get("provenance", "")).upper() == "MANUAL_VERIFIED" for e in items)
         any_observed = any(str(e.get("provenance", "")).upper() == "OBSERVED" for e in items)
-        effective_provenance = "OBSERVED" if any_observed else "INFERRED"
+        effective_provenance = "MANUAL_VERIFIED" if any_manual else ("OBSERVED" if any_observed else "INFERRED")
         status = "CONFIRMED" if any(str(e.get("status", "")).upper() == "CONFIRMED" for e in items) else "ACTIVE"
         edge_id = "ce:" + canonical_hash([src_cluster, dst_cluster, kind, label, effective_provenance], 12)
         cluster_edges.append(
@@ -664,4 +665,32 @@ def build_subdiagram(
                     "attributes": edge.get("attributes") or {},
                 }
             )
-    return {"cluster": cluster, "nodes": member_nodes, "edges": internal_edges}
+    boundary_stub_map: dict[tuple[str, str, str], dict[str, Any]] = {}
+    all_node_by_key = {str(n["node_key"]): n for n in nodes}
+    for edge in edges:
+        if str(edge.get("status", "ACTIVE")).upper() == "DISMISSED":
+            continue
+        src_key, dst_key = str(edge.get("source_key")), str(edge.get("target_key"))
+        src_in, dst_in = src_key in member_keys, dst_key in member_keys
+        if src_in == dst_in:
+            continue
+        outside_key = dst_key if src_in else src_key
+        outside = all_node_by_key.get(outside_key) or {}
+        direction = "outbound" if src_in else "inbound"
+        label = str(edge.get("label") or edge.get("kind") or "FLOW")
+        stub_key = (outside_key, direction, label)
+        item = boundary_stub_map.get(stub_key)
+        if item is None:
+            boundary_stub_map[stub_key] = {
+                "node_key": outside_key,
+                "label": short_name(str(outside.get("name") or outside_key), 30),
+                "trust_boundary": str(outside.get("trust_boundary") or ""),
+                "direction": direction,
+                "edge_label": label,
+                "edge_kind": str(edge.get("kind") or "FLOW"),
+                "count": 1,
+            }
+        else:
+            item["count"] += 1
+    boundary_stubs = sorted(boundary_stub_map.values(), key=lambda item: (item["direction"], item["trust_boundary"], item["label"]))
+    return {"cluster": cluster, "nodes": member_nodes, "edges": internal_edges, "boundary_stubs": boundary_stubs}

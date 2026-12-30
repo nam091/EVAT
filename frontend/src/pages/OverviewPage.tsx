@@ -352,10 +352,14 @@ export function OverviewPage({ project }: { project: Project }) {
                 title="Đường tấn công &amp; điểm nghẽn"
                 subtitle="Mô phỏng có trọng số tới Crown Jewel theo trạng thái xác minh hiện tại"
                 actions={
-                  <Badge tone={kpi.attack.total_paths > 0 ? "high" : "pass"}>
-                    <Route className="h-3 w-3" aria-hidden />
-                    {kpi.attack.total_paths} đường tấn công
-                  </Badge>
+                  kpi.attack.topology_status === "INSUFFICIENT_TOPOLOGY" ? (
+                    <Badge tone="medium">Chưa đủ dữ liệu topology</Badge>
+                  ) : (
+                    <Badge tone={kpi.attack.total_paths > 0 ? "high" : "pass"}>
+                      <Route className="h-3 w-3" aria-hidden />
+                      {kpi.attack.total_paths} đường tấn công
+                    </Badge>
+                  )
                 }
               />
               <CardBody className="space-y-4">
@@ -391,10 +395,14 @@ export function OverviewPage({ project }: { project: Project }) {
                 <div>
                   <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted">Đường tấn công rẻ nhất</h3>
                   {kpi.attack.top_paths.length === 0 ? (
-                    <InfoNote tone="primary" className="flex items-start gap-2">
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pass" aria-hidden />
-                      Không còn đường tấn công sống sót tới Crown Jewel theo dữ liệu và xác minh hiện tại.
-                    </InfoNote>
+                    kpi.attack.topology_status === "INSUFFICIENT_TOPOLOGY" ? (
+                      <InfoNote tone="warning">Chưa đủ dữ liệu topology để mô phỏng đường tấn công</InfoNote>
+                    ) : (
+                      <InfoNote tone="primary" className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pass" aria-hidden />
+                        Không còn đường tấn công sống sót tới Crown Jewel theo dữ liệu và xác minh hiện tại.
+                      </InfoNote>
+                    )
                   ) : (
                     <ol className="space-y-2">
                       {kpi.attack.top_paths.map((path, index) => (

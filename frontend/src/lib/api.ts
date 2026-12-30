@@ -16,6 +16,7 @@ import type {
   KpiPayload,
   Project,
   ProjectStatus,
+  RemediationPlan,
   RetestDiff,
   Role,
   Snapshot,
@@ -82,6 +83,7 @@ interface RequestOptions {
   query?: Record<string, QueryValue>;
   formData?: FormData;
   raw?: boolean;
+  text?: boolean;
 }
 
 async function parseError(response: Response): Promise<ApiError> {
@@ -108,7 +110,7 @@ async function parseError(response: Response): Promise<ApiError> {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, query, formData, raw } = options;
+  const { method = "GET", body, query, formData, raw, text } = options;
   const headers: Record<string, string> = {};
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -135,6 +137,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (raw) {
     return response as unknown as T;
   }
+  if (text) return (await response.text()) as T;
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
@@ -285,6 +288,12 @@ export const api = {
   whatIf: {
     simulate: (projectId: string, actions: WhatIfAction[]) =>
       request<WhatIfResult>(`/projects/${projectId}/simulate/what-if`, { method: "POST", body: { actions } }),
+    remediationPlan: (projectId: string) =>
+      request<RemediationPlan>(`/projects/${projectId}/simulate/remediation-plan`, { method: "POST" }),
+  },
+  architecture: {
+    sample: () => request<string>("/architecture/sample", { text: true }),
+    extractionPrompt: () => request<string>("/architecture/extraction-prompt", { text: true }),
   },
   tcvn: {
     get: (projectId: string) => request<TcvnPayload>(`/projects/${projectId}/tcvn`),

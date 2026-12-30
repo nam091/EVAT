@@ -509,7 +509,10 @@ export function StridePage({ project }: { project: Project }) {
         }
         actions={
           <>
-            <Badge tone={flags.enable_ai_advisory ? "vex" : "neutral"}>
+            <Badge
+              tone={flags.enable_ai_advisory ? "vex" : "neutral"}
+              title="AI Advisory mặc định tắt. Mọi đánh giá trong ma trận dựa trên bằng chứng đã nạp và ghi chú thủ công; không có kết luận tự động nào được coi là an toàn."
+            >
               <Bot className="h-3 w-3" aria-hidden />
               AI Advisory: {flags.enable_ai_advisory ? "Bật" : "Tắt"}
             </Badge>
@@ -519,12 +522,6 @@ export function StridePage({ project }: { project: Project }) {
           </>
         }
       />
-
-      {!flags.enable_ai_advisory ? (
-        <InfoNote className="mb-4">
-          AI Advisory mặc định <strong>tắt</strong>. Mọi đánh giá trong ma trận dựa trên bằng chứng đã nạp và ghi chú thủ công; không có kết luận tự động nào được coi là “an toàn”.
-        </InfoNote>
-      ) : null}
 
       {error ? (
         <ErrorBanner title="Không tải được ma trận STRIDE" message={error} action={<Button size="sm" onClick={() => void load()}>Thử lại</Button>} />

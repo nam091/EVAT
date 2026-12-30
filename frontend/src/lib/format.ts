@@ -15,6 +15,13 @@ export const ROLE_LABELS: Record<Role, string> = {
   DEV_INFRA: "Dev / Infra (chỉ đọc)",
 };
 
+export const ROLE_SHORT_VI: Record<Role, string> = {
+  PLATFORM_ADMIN: "Quản trị",
+  VA_LEAD: "Trưởng nhóm",
+  VA_ENGINEER: "Kỹ sư VA",
+  DEV_INFRA: "Chỉ đọc",
+};
+
 export const ROLE_SHORT: Record<Role, string> = {
   PLATFORM_ADMIN: "PLATFORM_ADMIN",
   VA_LEAD: "VA_LEAD",
@@ -92,7 +99,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   K8S: "Kubernetes",
   NETWORK: "Cấu hình mạng",
   AD: "BloodHound AD",
-  ARCHITECTURE: "Kiến trúc YAML",
+  ARCHITECTURE: "Kiến trúc (YAML/JSON)",
   HOST_AUDIT: "Kiểm tra cấu hình host",
 };
 
@@ -104,6 +111,9 @@ export const SOURCE_MODE_LABELS: Record<string, string> = {
   BLOODHOUND: "BLOODHOUND",
   NESSUS: "NESSUS",
   HOST_AUDIT: "HOST_AUDIT",
+  AI_EXTRACTED: "Trích xuất từ sơ đồ",
+  DIAGRAM_IMPORTED: "Nhập từ sơ đồ",
+  MANUAL_VERIFIED: "Xác nhận thủ công",
 };
 
 export const OUTLIER_REASON_LABELS: Record<string, string> = {

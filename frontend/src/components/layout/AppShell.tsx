@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  ChevronDown,
   ClipboardCheck,
   FolderKanban,
   Gauge,
@@ -13,11 +14,12 @@ import {
   X,
 } from "lucide-react";
 import { navigate, useRoute } from "../../lib/router";
-import { ROLE_LABELS } from "../../lib/format";
+import { ROLE_SHORT_VI } from "../../lib/format";
+import { api } from "../../lib/api";
+import type { Project } from "../../lib/types";
 import { useAuthStore } from "../../stores/auth";
 import { useProjectStore } from "../../stores/project";
 import { useThemeStore } from "../../stores/theme";
-import { StatusBadge } from "../ui/Badge";
 import { cn } from "../ui/cn";
 
 const PROJECT_NAV = [
@@ -44,8 +46,26 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const project = useProjectStore((s) => s.project);
   const projectId = useProjectStore((s) => s.projectId);
   const isAdmin = user?.role === "PLATFORM_ADMIN";
+  const [projects, setProjects] = useState<Project[]>([]);
+
+  useEffect(() => {
+    if (!user || isAdmin) return;
+    let cancelled = false;
+    api.projects
+      .list()
+      .then((res) => {
+        if (!cancelled) setProjects(res.projects);
+      })
+      .catch(() => {
+        if (!cancelled) setProjects([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, isAdmin, projectId, route.path]);
 
   const activePage = route.segments[0] === "projects" ? (route.segments[2] ?? "projects") : route.segments[0];
+  const projectPage = ["ingest", "diagram", "stride", "verifications", "overview"].includes(activePage) ? activePage : "ingest";
 
   const go = (path: string) => {
     navigate(path);
@@ -61,33 +81,51 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex items-center gap-2.5 px-4 pb-4 pt-5">
-        <span className="sidebar-logo-tile h-10 w-10 shrink-0">
-          <img src="/evat-logo.png" alt="EVAT" className="h-8 w-8 object-contain" />
+        <span className="sidebar-logo-tile h-9 w-9 shrink-0">
+          <img src="/evat-logo.png" alt="EVAT" className="h-7 w-7 object-contain" />
         </span>
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-2">
           <p className="text-[17px] font-bold leading-none tracking-tight text-ink">EVAT</p>
-          <p className="mt-1 text-[10px] leading-tight text-muted">Evidence-based VA &amp; Threat modeling</p>
+          <span
+            className="rounded-full border border-subtle bg-canvas px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-none text-muted"
+            data-testid="sidebar-version"
+          >
+            v2.2
+          </span>
         </div>
       </div>
 
-      {project && projectId && !isAdmin ? (
-        <div className="mx-3 mb-3 rounded-lg border border-subtle bg-canvas/60 px-3 py-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">Dự án hiện tại</span>
-            <StatusBadge status={project.status} />
-          </div>
-          <p className="mt-1.5 truncate text-[13px] font-semibold text-ink" title={project.name}>
-            {project.name}
-          </p>
-          <div className="mt-1 flex items-center justify-between gap-2">
-            <span className="truncate font-mono text-[10px] text-muted">{project.code}</span>
-            <button
-              type="button"
-              onClick={() => go("/projects")}
-              className="shrink-0 text-[11px] font-medium text-primary hover:underline"
+      {!isAdmin ? (
+        <div className="px-3 pb-3">
+          <label htmlFor="sidebar-project" className="sr-only">
+            Chọn dự án
+          </label>
+          <div className="relative">
+            <select
+              id="sidebar-project"
+              data-testid="sidebar-project-select"
+              value={projectId ?? ""}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (next) go(`/projects/${next}/${projectPage}`);
+                else go("/projects");
+              }}
+              className="h-9 w-full appearance-none truncate rounded-lg border border-subtle bg-canvas/60 pl-2.5 pr-7 text-[12px] font-medium text-ink outline-none transition-colors hover:border-primary/40 focus:border-primary"
+              title={project ? `${project.name} · ${project.code}` : "Chọn dự án"}
             >
-              Đổi dự án
-            </button>
+              <option value="">Chọn dự án…</option>
+              {projects.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} · {item.code}
+                </option>
+              ))}
+              {project && projectId && !projects.some((item) => item.id === projectId) ? (
+                <option value={projectId}>
+                  {project.name} · {project.code}
+                </option>
+              ) : null}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" aria-hidden />
           </div>
         </div>
       ) : null}
@@ -163,7 +201,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-[12px] font-semibold text-ink">{user.display_name || user.username}</p>
-              <p className="truncate text-[10px] text-muted">{ROLE_LABELS[user.role]}</p>
+              <p className="truncate text-[10px] text-muted">{ROLE_SHORT_VI[user.role]}</p>
             </div>
             <button
               type="button"
@@ -201,15 +239,18 @@ export function AppShell({ children, flush = false }: { children: ReactNode; flu
   }, [route.path]);
 
   return (
-    <div className="min-h-screen bg-canvas">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[236px] border-r border-subtle lg:block">
+    <div className="flex h-screen overflow-hidden bg-canvas" data-testid="app-shell">
+      <aside
+        className="hidden h-screen w-[228px] shrink-0 overflow-y-auto border-r border-subtle lg:block"
+        data-testid="sidebar"
+      >
         <SidebarContent />
       </aside>
 
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-slate-950/45" onClick={() => setMobileOpen(false)} aria-hidden />
-          <aside className="relative h-full w-[260px] border-r border-subtle shadow-2xl">
+          <aside className="relative h-full w-[260px] overflow-y-auto border-r border-subtle shadow-2xl">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
@@ -223,7 +264,7 @@ export function AppShell({ children, flush = false }: { children: ReactNode; flu
         </div>
       ) : null}
 
-      <div className={cn("lg:pl-[236px]", flush ? "flex h-screen flex-col overflow-hidden" : "min-h-screen")}>
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex items-center gap-2 border-b border-subtle bg-surface px-4 py-2.5 lg:hidden">
           <button
             type="button"
@@ -239,9 +280,16 @@ export function AppShell({ children, flush = false }: { children: ReactNode; flu
           <span className="text-sm font-bold text-ink">EVAT</span>
         </div>
         {flush ? (
-          <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
+          <main className="flex h-screen min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-testid="app-main">
+            {children}
+          </main>
         ) : (
-          <main className="page-enter mx-auto w-full max-w-[1560px] p-5 lg:p-6">{children}</main>
+          <main
+            className="h-screen min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+            data-testid="app-main"
+          >
+            <div className="page-enter mx-auto w-full max-w-[1560px] p-5 lg:p-6">{children}</div>
+          </main>
         )}
       </div>
     </div>

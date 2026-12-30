@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Crown, GitMerge, MapPin, ShieldCheck } from "lucide-react";
+import { Crown, GitMerge, MapPin } from "lucide-react";
 import { api, errorMessage } from "../../lib/api";
 import type { GraphNode, Project } from "../../lib/types";
 import { toast } from "../../stores/toast";
@@ -58,7 +58,7 @@ export function GraphOverridePanel({
       const next = !node.is_crown_jewel;
       await api.graph.overrideNode(project.id, rawKey, {
         is_crown_jewel: next,
-        crown_jewel_reason: next ? reason.trim() || "Gắn thủ công (Manual Override)" : undefined,
+        crown_jewel_reason: next ? reason.trim() || "Gắn thủ công" : undefined,
       });
       toast.success(next ? "Đã đánh dấu Crown Jewel" : "Đã bỏ đánh dấu Crown Jewel", node.label);
       await onChanged();
@@ -117,14 +117,10 @@ export function GraphOverridePanel({
   };
 
   return (
-    <section data-testid="graph-override-panel" className="border-t border-subtle pt-4">
-      <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-muted">
-        <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
-        Manual Override (3 thao tác)
-      </h3>
+    <section data-testid="graph-override-panel">
       {readOnly ? (
         <InfoNote>
-          {project.status === "FINALIZED" ? "Dự án đã FINALIZED — không thể Manual Override." : "Vai trò hiện tại chỉ được xem dữ liệu."}
+          {project.status === "FINALIZED" ? "Dự án đã FINALIZED — không thể tùy chỉnh thủ công." : "Vai trò hiện tại chỉ được xem dữ liệu."}
         </InfoNote>
       ) : null}
       {members.length > 1 ? (
@@ -170,7 +166,7 @@ export function GraphOverridePanel({
                 <Crown className="h-3.5 w-3.5 text-critical" aria-hidden />
                 Crown Jewel
               </p>
-              <p className="mt-0.5 text-[10px] text-muted">Gắn/bỏ thủ công; re-ingest vẫn bảo toàn giá trị override.</p>
+              <p className="mt-0.5 text-[10px] text-muted">Gắn/bỏ thủ công; giá trị đã ghi đè được bảo toàn khi nạp lại dữ liệu.</p>
             </div>
             <Button
               variant={node.is_crown_jewel ? "danger" : "secondary"}
@@ -249,7 +245,7 @@ export function GraphOverridePanel({
             Gộp 2 node bị tách nhầm
           </p>
           <p className="mt-0.5 text-[10px] text-muted">
-            Node hiện tại (source) sẽ được gộp vào node đích; cạnh, phát hiện và khóa nguồn được ánh xạ lại khi re-ingest.
+            Node hiện tại sẽ được gộp vào node đích; cạnh, phát hiện và khóa nguồn được ánh xạ lại khi nạp lại dữ liệu.
           </p>
           <div className="mt-2 flex flex-wrap items-end gap-2">
             <div className="min-w-[200px] flex-1">

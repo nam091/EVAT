@@ -11,8 +11,8 @@ svg {
   --primary: #2563eb;
   --warn: #d97706;
   --pass: #059669;
-  --sev-critical-bg: #881337;
-  --sev-critical-border: #881337;
+  --sev-critical-bg: #8b0000;
+  --sev-critical-border: #8b0000;
   --sev-high-bg: #e11d48;
   --sev-high-border: #e11d48;
   --sev-medium-bg: #d97706;

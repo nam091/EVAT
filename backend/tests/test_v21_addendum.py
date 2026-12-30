@@ -187,7 +187,7 @@ def test_fix3_hidden_zone_does_not_cartesian_expand_edges():
 
 
 def test_tcvn_mapper_and_what_if_handlers_are_pure_registries():
-    assert set(ACTION_HANDLERS) == {"BLOCK_NODE", "BLOCK_EDGE", "PATCH_FINDING", "PATCH_CVE", "APPLY_CONTROL"}
+    assert set(ACTION_HANDLERS) == {"BLOCK_NODE", "BLOCK_EDGE", "PATCH_FINDING", "PATCH_CVE", "PATCH_NODE_EXPLOITS", "APPLY_CONTROL"}
     assert all(callable(handler) for handler in ACTION_HANDLERS.values())
     groups = finding_tcvn_groups({"source_domain": "NETWORK", "stride_labels": ["T"], "title": "ACL any-any"})
     assert [g["id"] for g in groups] == ["NETWORK"]
@@ -434,7 +434,7 @@ def test_what_if_stateless_api_and_no_scenario_table(client):
     )
     assert before.status_code == 200, before.text
     body = before.json()
-    assert body["paths_before"] == 10
+    assert body["paths_before"] == 4
     assert body["paths_after"] < body["paths_before"]
     assert body["paths_eliminated"] > 0
     assert body["exposure_reduction_pct"] > 0
@@ -670,10 +670,9 @@ def test_exports_excel_enhancements_tcvn_disclaimer_and_module_structure(client)
         assert workbook.sheetnames == [
             "Tổng quan",
             "Bảng 3 lớp",
-            "Đường tấn công",
+            "Đường tấn công & Choke Point",
             "STRIDE",
-            "06_TCVN_11930_Summary",
-            "07_Attack_Paths_Choke_Points",
+            "TCVN 11930 (Sơ bộ)",
         ]
         sheet = workbook["Bảng 3 lớp"]
         headers = [cell.value for cell in sheet[1]]
@@ -694,12 +693,16 @@ def test_exports_excel_enhancements_tcvn_disclaimer_and_module_structure(client)
         validations = sheet.data_validations.dataValidation
         formulas = " ".join(str(dv.formula1) for dv in validations)
         assert "Chưa xác minh" in formulas and "Phân vùng cách ly" in formulas
-        sheet6 = workbook["06_TCVN_11930_Summary"]
+        # Conditional formatting only applies to the Vietnamese severity column (G) and residual column (M), never H (CVSS).
+        cf_ranges = {str(cf.sqref) for cf in sheet.conditional_formatting}
+        assert cf_ranges == {f"G2:G{sheet.max_row}", f"M2:M{sheet.max_row}"}
+        assert not any("H" in rng.split(":")[0] for rng in cf_ranges)
+        sheet6 = workbook["TCVN 11930 (Sơ bộ)"]
         all_values = [str(cell.value) for row in workbook["Tổng quan"].iter_rows() for cell in row if cell.value is not None]
         all_values += [str(cell.value) for row in sheet6.iter_rows() for cell in row if cell.value is not None]
         assert any(TCVN_DISCLAIMER in value for value in all_values)
         assert not any("tuân thủ TCVN 11930" in value.lower() for value in all_values)
-        assert workbook["07_Attack_Paths_Choke_Points"].max_row > 5
+        assert workbook["Đường tấn công & Choke Point"].max_row > 5
         # No raw UUIDs in Excel cells
         uuid_re = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
         for ws in workbook.worksheets:

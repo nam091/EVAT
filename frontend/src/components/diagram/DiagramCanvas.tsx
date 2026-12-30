@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import {
   AlertTriangle,
   Box,
@@ -98,21 +98,36 @@ interface NodeShapeProps {
 
 function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated, dimmed, onSelect, onOpenSubdiagram, onHover }: NodeShapeProps) {
   const { node, x, y, width, height } = layoutNode;
+  const clickTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (clickTimerRef.current !== null) window.clearTimeout(clickTimerRef.current);
+    },
+    [],
+  );
   const label = (node.label || node.display_name || node.name || node.key || "").trim();
   const isCluster = Boolean(node.is_cluster);
+  const isComplex = Boolean(node.is_complex);
+  const kindUpper = String(node.kind || "").toUpperCase();
+  const isExternal = Boolean(node.is_external) || kindUpper === "EXTERNAL_ENTITY";
+  const isDataStore = kindUpper === "DATA_STORE" || kindUpper === "DATABASE";
+  const nodeRadius = isExternal ? 4 : isDataStore ? 6 : 8;
   const nameMax = width - 33 - 12 - (isCluster ? 30 : 0);
   const nameText = truncateToWidth(label, nameMax, NODE_FONT, true);
-  const roleRaw = node.role_tech || KIND_LABELS[String(node.kind || "").toUpperCase()] || node.kind || "";
+  const roleRaw = node.role_tech || KIND_LABELS[kindUpper] || node.kind || "";
   const roleText = truncateToWidth(roleRaw, width - 33 - 12, NODE_ROLE_FONT, false);
   const iconReserve = (node.is_crown_jewel ? 16 : 0) + (node.outlier ? 16 : 0);
-  const metaRaw = `${node.finding_count} phát hiện`;
+  const metaRaw = isComplex
+    ? `${node.member_count} thành phần · ${node.attack_path_count ?? 0} đường tấn công`
+    : `${node.finding_count} phát hiện`;
   const metaText = truncateToWidth(metaRaw, Math.max(40, width - 43 - 12 - iconReserve), NODE_META_FONT, false);
   const strokeColor = SEVERITY_COLOR[node.severity] ?? SEVERITY_COLOR.NONE;
   const Icon = iconForNode(node);
   const titleLines = [
     label,
-    `${roleRaw || KIND_LABELS[String(node.kind || "").toUpperCase()] || node.kind} · ${LAYER_LABELS[node.layer] ?? node.layer}`,
+    `${roleRaw || KIND_LABELS[kindUpper] || node.kind} · ${LAYER_LABELS[node.layer] ?? node.layer}`,
     `Mức tồn dư: ${SEVERITY_LABELS[node.severity] ?? node.severity} · ${node.finding_count} phát hiện`,
+    isComplex ? `Tiến trình phức hợp gồm ${node.member_count} thành phần (${node.child_cluster_count ?? 0} khối con) · ${node.attack_path_count ?? 0} đường tấn công đi qua` : "",
     node.is_cluster ? `Khối gồm ${node.member_count} thành phần — nhấp đúp để mở sơ đồ con` : "",
     node.is_crown_jewel ? "Crown Jewel" : "",
     node.outlier ? `Outlier: ${(node.outlier_reasons ?? []).join(", ")}` : "",
@@ -130,6 +145,8 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
       data-layer={node.layer}
       data-severity={node.severity}
       data-cluster={isCluster ? "true" : "false"}
+      data-complex={isComplex ? "true" : "false"}
+      data-kind={kindUpper}
       data-on-path={onPath ? "true" : "false"}
       transform={`translate(${x},${y})`}
       opacity={dimmed ? 0.3 : 1}
@@ -139,10 +156,26 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
       className="cursor-pointer outline-none focus-visible:[&>rect:first-of-type]:stroke-[3]"
       onClick={(event) => {
         event.stopPropagation();
+        if (isCluster && onOpenSubdiagram) {
+          if (clickTimerRef.current !== null) {
+            window.clearTimeout(clickTimerRef.current);
+            clickTimerRef.current = null;
+            return;
+          }
+          clickTimerRef.current = window.setTimeout(() => {
+            clickTimerRef.current = null;
+            onSelect(node.id);
+          }, 220);
+          return;
+        }
         onSelect(node.id);
       }}
       onDoubleClick={(event) => {
         event.stopPropagation();
+        if (clickTimerRef.current !== null) {
+          window.clearTimeout(clickTimerRef.current);
+          clickTimerRef.current = null;
+        }
         if (isCluster) onOpenSubdiagram?.(node.id);
       }}
       onPointerDown={(event) => event.stopPropagation()}
@@ -156,9 +189,22 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
       }}
     >
       <title>{titleLines.join("\n")}</title>
-      <rect x={0} y={0} width={width} height={height} rx={10} fill="var(--diagram-node-fill)" stroke={strokeColor} strokeWidth={1.5} />
-      <rect x={0} y={0} width={4} height={height} rx={2} fill={strokeColor} />
-      <Icon x={13} y={11} width={15} height={15} strokeWidth={1.8} style={{ color: "var(--diagram-node-sub)" }} aria-hidden />
+      <rect x={0} y={0} width={width} height={height} rx={nodeRadius} fill="var(--diagram-node-fill)" stroke={strokeColor} strokeWidth={1.5} />
+      {isComplex ? (
+        <rect
+          data-complex-border="true"
+          x={3}
+          y={3}
+          width={width - 6}
+          height={height - 6}
+          rx={Math.max(2, nodeRadius - 2)}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={1}
+          opacity={0.55}
+        />
+      ) : null}
+      <Icon x={12} y={11} width={15} height={15} strokeWidth={1.8} style={{ color: "var(--diagram-node-sub)" }} aria-hidden />
       <text x={33} y={25} fontSize={NODE_FONT} fontWeight={600} fill="var(--diagram-node-name)">
         {nameText}
       </text>
@@ -209,7 +255,7 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
           y={-3}
           width={width + 6}
           height={height + 6}
-          rx={13}
+          rx={nodeRadius + 3}
           fill="none"
           stroke="var(--primary)"
           strokeWidth={2}
@@ -222,7 +268,7 @@ function NodeShape({ layoutNode, selected, attackMode, onPath, whatIfEliminated,
           y={-3}
           width={width + 6}
           height={height + 6}
-          rx={13}
+          rx={nodeRadius + 3}
           fill="none"
           stroke="var(--diagram-edge-attack)"
           strokeWidth={1.6}
@@ -310,6 +356,9 @@ interface DiagramCanvasProps {
   onOpenSubdiagram?: (id: string) => void;
   fitKey: string;
   svgRef: RefObject<SVGSVGElement>;
+  breadcrumb?: ReactNode;
+  focusPill?: ReactNode;
+  boundaryStubs?: ReactNode;
 }
 
 export function DiagramCanvas({
@@ -326,6 +375,9 @@ export function DiagramCanvas({
   onOpenSubdiagram,
   fitKey,
   svgRef,
+  breadcrumb,
+  focusPill,
+  boundaryStubs,
 }: DiagramCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -350,13 +402,18 @@ export function DiagramCanvas({
 
   const fitNow = useCallback(() => {
     if (size.width <= 0 || size.height <= 0 || layout.nodes.length === 0) return;
-    const result = fitToView(size.width, size.height, layout.bounds, { padding: 28, maxAutoZoom: 1, minAutoZoom: 0.25 });
+    const result = fitToView(size.width, size.height, layout.bounds, { padding: 16, maxAutoZoom: 1, minAutoZoom: 0.25 });
     setTransform({ scale: result.scale, panX: result.panX, panY: result.panY });
   }, [layout, size.width, size.height]);
 
   useEffect(() => {
     fitNow();
   }, [fitKey, fitNow]);
+
+  useEffect(() => {
+    setHoverNodeId(null);
+    setHoverEdgeId(null);
+  }, [layout]);
 
   const zoomAt = useCallback((factor: number, centerX: number, centerY: number) => {
     setTransform((prev) => {
@@ -426,7 +483,7 @@ export function DiagramCanvas({
   };
 
   const neighborIds = useMemo(() => {
-    if (!hoverNodeId) return null;
+    if (!hoverNodeId || !layout.nodes.some((node) => node.id === hoverNodeId)) return null;
     const set = new Set<string>([hoverNodeId]);
     for (const edge of layout.edges) {
       if (edge.edge.source === hoverNodeId) set.add(edge.edge.target);
@@ -566,6 +623,15 @@ export function DiagramCanvas({
         </g>
       </svg>
 
+      {breadcrumb || focusPill ? (
+        <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[calc(100%-7rem)] flex-col items-start gap-2">
+          {breadcrumb}
+          {focusPill}
+        </div>
+      ) : null}
+      {boundaryStubs ? (
+        <div className="absolute right-3 top-3 z-10 max-w-[280px]">{boundaryStubs}</div>
+      ) : null}
       <div className="absolute bottom-4 right-4 flex flex-col items-end gap-2">
         <div className="flex flex-col overflow-hidden rounded-lg border border-subtle bg-surface shadow-lg">
           <button

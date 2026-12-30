@@ -21,7 +21,14 @@ from app.services.verification_service import list_findings_with_verification
 
 UTC7 = timezone(timedelta(hours=7))
 
-DOMAIN_LABELS = {"VA": "Lỗ hổng VA", "K8S": "Kubernetes", "NETWORK": "Mạng", "AD": "Active Directory", "FLOW": "Luồng dữ liệu"}
+DOMAIN_LABELS = {
+    "VA": "Lỗ hổng VA",
+    "K8S": "Kubernetes",
+    "NETWORK": "Mạng",
+    "AD": "Active Directory",
+    "FLOW": "Luồng dữ liệu",
+    "HOST_AUDIT": "Kiểm tra cấu hình host",
+}
 STATUS_LABELS = {
     "UNVERIFIED": "Chưa xác minh",
     "CONFIRMED": "Đã xác nhận",
@@ -46,11 +53,11 @@ EXPOSURE_LABELS = {
 }
 SEVERITY_LABELS = {"CRITICAL": "Nghiêm trọng", "HIGH": "Cao", "MEDIUM": "Trung bình", "LOW": "Thấp", "INFO": "Thông tin", "NONE": "Không còn"}
 TCVN_MAP = {
-    "CRITICAL": "Mức 4 – Nghiêm trọng",
-    "HIGH": "Mức 3 – Cao",
-    "MEDIUM": "Mức 2 – Trung bình",
-    "LOW": "Mức 1 – Thấp",
-    "INFO": "Mức 1 – Thông tin",
+    "CRITICAL": "Cấp 4 – Nghiêm trọng",
+    "HIGH": "Cấp 3 – Cao",
+    "MEDIUM": "Cấp 2 – Trung bình",
+    "LOW": "Cấp 1 – Thấp",
+    "INFO": "Cấp 1 – Thông tin",
     "NONE": "Đã xử lý / loại trừ",
 }
 

@@ -159,7 +159,7 @@ def build_findings_xlsx(session: Session, project: Project) -> bytes:
         dv_control.add(f"L2:L{ws2.max_row}")
     ws2.freeze_panes = "A2"
     ws2.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(1, ws2.max_row)}"
-    cf_ranges = f"G2:H{max(2, ws2.max_row)}"
+    cf_ranges = [f"G2:G{max(2, ws2.max_row)}", f"M2:M{max(2, ws2.max_row)}"]
     cf_styles = [
         ("CRITICAL", "8B0000", "FFFFFF", True),
         ("HIGH", "C2410C", "FFFFFF", True),
@@ -168,33 +168,47 @@ def build_findings_xlsx(session: Session, project: Project) -> bytes:
         ("INFO", "E2E8F0", "334155", False),
         ("NONE", "F1F5F9", "64748B", False),
     ]
-    for value, fill_hex, font_hex, bold in cf_styles:
-        ws2.conditional_formatting.add(
-            cf_ranges,
-            CellIsRule(
-                operator="equal",
-                formula=[f'"{value}"'],
-                fill=PatternFill(start_color=fill_hex, end_color=fill_hex, fill_type="solid"),
-                font=Font(color=font_hex, bold=bold, size=10),
-            ),
-        )
+    for cf_range in cf_ranges:
+        for value, fill_hex, font_hex, bold in cf_styles:
+            ws2.conditional_formatting.add(
+                cf_range,
+                CellIsRule(
+                    operator="equal",
+                    formula=[f'"{value}"'],
+                    fill=PatternFill(start_color=fill_hex, end_color=fill_hex, fill_type="solid"),
+                    font=Font(color=font_hex, bold=bold, size=10),
+                ),
+            )
 
-    # Sheet 3: Đường tấn công
-    ws3 = wb.create_sheet("Đường tấn công")
+    # Sheet 3: Đường tấn công & Choke Point (gộp 2 bảng trên cùng 1 sheet)
+    ws3 = wb.create_sheet("Đường tấn công & Choke Point")
+    ws3["A1"] = "Đường tấn công sống sót & Choke Point"
+    ws3["A1"].font = title_font
+    ws3.append([])
     ws3.append(["STT", "Mã đường (canonical hash)", "Chi phí", "Các lớp", "Diễn giải đường tấn công", "Crown Jewel"])
-    style_header(ws3, 1, 6)
+    style_header(ws3, ws3.max_row, 6)
     for idx, path in enumerate(data["attack_paths"]["paths"], start=1):
-        ws3.append([idx, path["canonical_path_hash"], path["cost"], " → ".join(path["layers"]), path["narrative"], path["cluster_labels"][-1] if path["cluster_labels"] else ""])
+        ws3.append(
+            [
+                idx,
+                path["canonical_path_hash"],
+                path["cost"],
+                " → ".join(path["layers"]),
+                path["narrative"],
+                path["cluster_labels"][-1] if path["cluster_labels"] else "",
+            ]
+        )
     ws3.append([])
     ws3.append(["Choke Point", "Loại", "Lớp", "Số đường đi qua", "Exposure Reduction (%)"])
     style_header(ws3, ws3.max_row, 5)
     for cp in data["attack_paths"]["choke_points"]:
         ws3.append([cp["label"], cp["type"], cp.get("layer", ""), cp["paths_through"], cp["exposure_reduction_pct"]])
-    for idx, width in enumerate([24, 28, 12, 24, 80, 28], start=1):
+    for idx, width in enumerate([32, 28, 14, 24, 80, 28], start=1):
         ws3.column_dimensions[get_column_letter(idx)].width = width
-    for row in ws3.iter_rows(min_row=2, max_row=ws3.max_row):
+    for row in ws3.iter_rows(min_row=2, max_row=ws3.max_row, max_col=6):
         for cell in row:
             cell.alignment = wrap
+            cell.border = border
 
     # Sheet 4: STRIDE
     ws4 = wb.create_sheet("STRIDE")
@@ -221,46 +235,26 @@ def build_findings_xlsx(session: Session, project: Project) -> bytes:
             cell.alignment = wrap
             cell.border = border
 
-    # Sheet 06: TCVN 11930 summary
-    ws6 = wb.create_sheet("06_TCVN_11930_Summary")
+    # Sheet 5: TCVN 11930 (Sơ bộ)
+    ws5 = wb.create_sheet("TCVN 11930 (Sơ bộ)")
     tcvn = data["tcvn_11930_summary"]
-    ws6["A1"] = f"{TCVN_DISCLAIMER} — {tcvn['standard']}: {tcvn['title']}"
-    ws6["A1"].font = title_font
-    ws6["A2"] = f"Tổng phát hiện: {tcvn['overall']['total_findings']} · Chưa khắc phục: {tcvn['overall']['unresolved']} · Nhóm đạt: {tcvn['overall']['compliant_groups']}/{tcvn['overall']['total_groups']} · Cấp cao nhất còn tồn tại: {tcvn['overall']['highest_level']}"
-    ws6.append([])
-    ws6.append(["Nhóm yêu cầu", "Yêu cầu kỹ thuật", "Tổng phát hiện", "Chưa khắc phục", "Cao / Nghiêm trọng", "Điểm tồn dư", "Trạng thái"])
-    style_header(ws6, 4, 7)
+    ws5["A1"] = f"{TCVN_DISCLAIMER} — {tcvn['standard']}: {tcvn['title']}"
+    ws5["A1"].font = title_font
+    ws5["A2"] = f"Tổng phát hiện: {tcvn['overall']['total_findings']} · Chưa khắc phục: {tcvn['overall']['unresolved']} · Nhóm đạt: {tcvn['overall']['compliant_groups']}/{tcvn['overall']['total_groups']} · Cấp cao nhất còn tồn tại: {tcvn['overall']['highest_level']}"
+    ws5.append([])
+    ws5.append(["Nhóm yêu cầu", "Yêu cầu kỹ thuật", "Tổng phát hiện", "Chưa khắc phục", "Cao / Nghiêm trọng", "Điểm tồn dư", "Trạng thái"])
+    style_header(ws5, 4, 7)
     for g in tcvn["groups"]:
-        ws6.append([g["name"], g["requirement"], g["total"], g["unresolved"], g["high_critical"], g["residual_risk_score"], TCVN_STATUS_LABELS.get(g["status"], g["status"])])
-    ws6.append([])
-    ws6.append(["Cấp độ TCVN", "Diễn giải", "Số phát hiện chưa khắc phục"])
-    style_header(ws6, ws6.max_row, 3)
+        ws5.append([g["name"], g["requirement"], g["total"], g["unresolved"], g["high_critical"], g["residual_risk_score"], TCVN_STATUS_LABELS.get(g["status"], g["status"])])
+    ws5.append([])
+    ws5.append(["Cấp độ TCVN", "Diễn giải", "Số phát hiện chưa khắc phục"])
+    style_header(ws5, ws5.max_row, 3)
     for level in tcvn["levels"]:
-        ws6.append([f"{level['name']} — {level['level']}", level["description"], level["unresolved"]])
+        level_name = str(level.get("name") or f"Cấp {level.get('level', '')}").strip()
+        ws5.append([level_name, level["description"], level["unresolved"]])
     for idx, width in enumerate([30, 64, 16, 18, 20, 14, 20], start=1):
-        ws6.column_dimensions[get_column_letter(idx)].width = width
-    for row in ws6.iter_rows(min_row=5, max_row=ws6.max_row, max_col=7):
-        for cell in row:
-            cell.alignment = wrap
-            cell.border = border
-
-    # Sheet 07: Attack paths & choke points (with saved what-if)
-    ws7 = wb.create_sheet("07_Attack_Paths_Choke_Points")
-    ws7["A1"] = "Đường tấn công, Choke Point & khuyến nghị ưu tiên"
-    ws7["A1"].font = title_font
-    ws7.append([])
-    ws7.append(["STT", "Mã đường", "Chi phí", "Các lớp", "Diễn giải đường tấn công", "Crown Jewel"])
-    style_header(ws7, ws7.max_row, 6)
-    for idx, path in enumerate(data["attack_paths"]["paths"], start=1):
-        ws7.append([idx, path["canonical_path_hash"], path["cost"], " → ".join(path["layers"]), path["narrative"], path["cluster_labels"][-1] if path["cluster_labels"] else ""])
-    ws7.append([])
-    ws7.append(["Choke Point", "Loại", "Lớp", "Số đường đi qua", "Exposure Reduction (%)"])
-    style_header(ws7, ws7.max_row, 5)
-    for cp in data["attack_paths"]["choke_points"]:
-        ws7.append([cp["label"], cp["type"], cp.get("layer", ""), cp["paths_through"], cp["exposure_reduction_pct"]])
-    for idx, width in enumerate([32, 28, 14, 20, 80, 28], start=1):
-        ws7.column_dimensions[get_column_letter(idx)].width = width
-    for row in ws7.iter_rows(min_row=2, max_row=ws7.max_row, max_col=6):
+        ws5.column_dimensions[get_column_letter(idx)].width = width
+    for row in ws5.iter_rows(min_row=5, max_row=ws5.max_row, max_col=7):
         for cell in row:
             cell.alignment = wrap
             cell.border = border

@@ -8,6 +8,19 @@ from app.engines.common import TRANSIT_KINDS, canonical_hash, severity_rank
 from app.engines.verification import effective_severity, finding_exploit_cost, is_finding_excluded
 
 EXTERNAL_BOUNDARIES = frozenset({"external", "internet", "wan", "untrust", "untrusted", "outside"})
+PIVOT_EXPLOIT_FLAGS = frozenset(
+    {
+        "rce",
+        "auth_bypass",
+        "priv_esc",
+        "critical_cve",
+        "dcsync",
+        "cleartext_secret",
+        "privileged",
+        "host_network",
+        "exposed_admin_port",
+    }
+)
 MAX_COST = 48
 
 
@@ -75,6 +88,26 @@ def simulate_attack_paths(
     for key, items in exploit_by_node.items():
         items.sort(key=lambda item: (item["cost"], str(item["finding_ref_id"])))
         best_exploit[key] = items[0]
+
+    finding_flags_by_node: dict[str, set[str]] = defaultdict(set)
+    for finding in findings:
+        if finding.get("is_active") is False:
+            continue
+        asset_key = str(finding.get("asset_key"))
+        if asset_key not in node_by_key:
+            continue
+        verification = verif_by_ref.get(str(finding.get("finding_ref_id")))
+        if is_finding_excluded(verification):
+            continue
+        for flag, enabled in (finding.get("structured_flags") or {}).items():
+            if enabled is True:
+                finding_flags_by_node[asset_key].add(str(flag))
+    node_pivot_flags: dict[str, set[str]] = {}
+    for key, node in node_by_key.items():
+        attrs = node.get("attributes") or {}
+        flags = {flag for flag in PIVOT_EXPLOIT_FLAGS if attrs.get(flag) is True}
+        flags |= finding_flags_by_node.get(key, set())
+        node_pivot_flags[key] = flags
 
     entries: list[str] = []
     crown_keys: set[str] = set()
@@ -158,12 +191,51 @@ def simulate_attack_paths(
     def is_transit(key: str) -> bool:
         return str(node_by_key[key].get("kind", "")).upper() in TRANSIT_KINDS
 
+    def node_exploitable(key: str) -> bool:
+        """Exploitable Pivot: only non-transit, non-crown nodes with HIGH/CRITICAL residual or exploit flags can pivot."""
+        if key in crown_keys or is_transit(key):
+            return False
+        items = exploit_by_node.get(key, [])
+        flags = node_pivot_flags.get(key, set())
+        if not items and not flags:
+            return False
+        if any(severity_rank(item.get("residual_severity")) >= severity_rank("HIGH") for item in items):
+            return True
+        return bool(flags & PIVOT_EXPLOIT_FLAGS)
+
     def passable(key: str) -> bool:
         if key in crown_keys:
             return True
         if is_transit(key):
             return True
-        return key in best_exploit
+        return node_exploitable(key)
+
+    def exploitable_count(key: str) -> int:
+        if key in crown_keys or is_transit(key):
+            return 0
+        items = exploit_by_node.get(key, [])
+        if items:
+            return len(items)
+        return 1 if (node_pivot_flags.get(key, set()) & PIVOT_EXPLOIT_FLAGS) else 0
+
+    # A structural exploit flag without an explicit finding still represents an exploitable configuration pivot.
+    for key, flags in node_pivot_flags.items():
+        if key in crown_keys or is_transit(key):
+            continue
+        if key not in best_exploit and flags & PIVOT_EXPLOIT_FLAGS:
+            best_exploit[key] = {
+                "finding_ref_id": None,
+                "title": "Cấu hình có cờ khai thác",
+                "vuln_id": "PIVOT_FLAG",
+                "cve": None,
+                "source_domain": None,
+                "asset_key": key,
+                "asset_name": str(node_by_key[key].get("name") or key),
+                "severity": "MEDIUM",
+                "residual_severity": "MEDIUM",
+                "cost": 4,
+                "exploitable_count": 1,
+            }
 
     def node_entry_cost(key: str) -> int:
         if key in crown_keys or is_transit(key):
@@ -205,19 +277,41 @@ def simulate_attack_paths(
                         for k in nodes_seq
                         if k in best_exploit and k not in crown_keys and not is_transit(k)
                     ]
+                    counts = {k: exploitable_count(k) for k in nodes_seq}
+                    steps_with_counts = [
+                        {
+                            **s,
+                            "from_exploitable_count": counts.get(s.get("from_key"), 0),
+                            "to_exploitable_count": counts.get(s.get("to_key"), 0),
+                            "exploitable_count": counts.get(s.get("to_key"), 0),
+                        }
+                        for s in steps_seq
+                    ]
+                    node_details = [
+                        {
+                            "node_key": k,
+                            "label": short_name(str(node_by_key[k].get("name") or k), 26),
+                            "exploitable": node_exploitable(k),
+                            "exploitable_count": counts.get(k, 0),
+                        }
+                        for k in nodes_seq
+                    ]
                     raw_paths.append(
                         {
                             "hash": path_hash,
                             "canonical_path_hash": path_hash,
                             "node_keys": nodes_seq,
-                            "steps": steps_seq,
+                            "steps": steps_with_counts,
                             "cost": total_cost,
                             "entry_key": entry,
                             "crown_jewel_key": nxt,
                             "layers": layers,
                             "crosses_domains": len(layers) > 1,
                             "findings": exploited,
-                            "edge_reasons": [reason for s in steps_seq for reason in s.get("edge_reasons", [])],
+                            "exploitable_counts": counts,
+                            "node_exploitable_counts": counts,
+                            "node_details": node_details,
+                            "edge_reasons": [reason for s in steps_with_counts for reason in s.get("edge_reasons", [])],
                         }
                     )
                     continue
@@ -241,11 +335,15 @@ def simulate_attack_paths(
 
     for path in paths:
         parts: list[str] = []
+        counts = path.get("exploitable_counts") or {}
         for key in path["node_keys"]:
             label = short_name(str(node_by_key[key].get("name") or key), 26)
             exploit = best_exploit.get(key)
             if exploit and key not in crown_keys and not is_transit(key):
-                parts.append(f"{label} [{exploit['cve'] or exploit['vuln_id']}]")
+                ref = exploit.get("cve") or exploit.get("vuln_id") or "EXPLOIT"
+                count = int(counts.get(key) or 1)
+                suffix = f" +{count - 1}" if count >= 2 else ""
+                parts.append(f"{label} [{ref}{suffix}]")
             else:
                 parts.append(label)
         path["narrative"] = " → ".join(parts)
@@ -302,6 +400,26 @@ def simulate_attack_paths(
         {"key": key, "label": short_name(str(node_by_key[key].get("name") or key), 28), "layer": str(node_by_key[key].get("layer", ""))}
         for key in sorted(crown_keys)
     ]
+    active_flow_edges = []
+    for edge in edges:
+        if str(edge.get("status", "ACTIVE")).upper() == "DISMISSED":
+            continue
+        if str(edge.get("kind", "FLOW")).upper() == "CONTAINS":
+            continue
+        src, dst = str(edge.get("source_key")), str(edge.get("target_key"))
+        if src in node_by_key and dst in node_by_key and src != dst:
+            active_flow_edges.append(edge)
+    insufficient_reasons: list[str] = []
+    if not entries:
+        insufficient_reasons.append("NO_EXTERNAL_ENTRY")
+    if not crown_keys:
+        insufficient_reasons.append("NO_CROWN_JEWEL")
+    if not active_flow_edges:
+        insufficient_reasons.append("NO_FLOW_EDGES")
+    topology_status = "INSUFFICIENT_TOPOLOGY" if insufficient_reasons else "OK"
+    exploitable_nodes = sorted(
+        key for key in node_by_key if node_exploitable(key) and key not in entries
+    )
     return {
         "paths": paths,
         "choke_points": choke_points[:20],
@@ -311,6 +429,16 @@ def simulate_attack_paths(
             "entry_points": [{"key": key, "label": short_name(str(node_by_key[key].get("name") or key), 28)} for key in entries],
             "max_cost": max((p["cost"] for p in paths), default=0),
             "crosses_domains": any(p["crosses_domains"] for p in paths),
+            "topology_status": topology_status,
+            "topology_insufficient_reasons": insufficient_reasons,
+            "exploitable_nodes": [
+                {
+                    "key": key,
+                    "label": short_name(str(node_by_key[key].get("name") or key), 28),
+                    "exploitable_count": exploitable_count(key),
+                }
+                for key in exploitable_nodes
+            ],
         },
     }
 
@@ -332,12 +460,42 @@ def cluster_level_paths(
             if not collapsed or collapsed[-1] != key:
                 collapsed.append(key)
         labels = [str(cluster_by_id.get(k, {}).get("label") or k) for k in collapsed]
+        # Attach the best exploit reference (+N when a node has multiple exploitable findings) to each cluster label.
+        annotations: dict[str, dict[str, Any]] = {}
+        counts_by_node = path.get("exploitable_counts") or {}
+        exploit_by_asset: dict[str, dict[str, Any]] = {}
+        for finding in path.get("findings", []):
+            asset_key = str(finding.get("asset_key") or "")
+            if asset_key:
+                current = exploit_by_asset.get(asset_key)
+                if current is None or int(finding.get("cost") or 99) < int(current.get("cost") or 99):
+                    exploit_by_asset[asset_key] = finding
+        for raw_key in path["node_keys"]:
+            if raw_key in skip:
+                continue
+            cid = node_to_cluster.get(raw_key, raw_key)
+            finding = exploit_by_asset.get(raw_key)
+            if not finding:
+                continue
+            entry = annotations.setdefault(cid, {"best": None, "count": 0})
+            if entry["best"] is None or int(finding.get("cost") or 99) < int(entry["best"].get("cost") or 99):
+                entry["best"] = finding
+            entry["count"] += int(counts_by_node.get(raw_key) or 1)
+        display_parts: list[str] = []
+        for cid, label in zip(collapsed, labels):
+            ann = annotations.get(cid)
+            if ann and ann["best"]:
+                ref = ann["best"].get("cve") or ann["best"].get("vuln_id") or "EXPLOIT"
+                suffix = f" +{ann['count'] - 1}" if ann["count"] >= 2 else ""
+                display_parts.append(f"{label} [{ref}{suffix}]")
+            else:
+                display_parts.append(label)
         result.append(
             {
                 **path,
                 "cluster_keys": collapsed,
                 "cluster_labels": labels,
-                "display_narrative": " → ".join(labels),
+                "display_narrative": " → ".join(display_parts),
             }
         )
     return result

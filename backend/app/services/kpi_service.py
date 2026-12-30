@@ -49,6 +49,8 @@ def build_kpi(session: Session, project: Project) -> dict[str, Any]:
             "crosses_domains": raw_sim["summary"]["crosses_domains"],
             "top_paths": top_paths,
             "top_choke_points": analysis["choke_points"][:6],
+            "topology_status": raw_sim["summary"].get("topology_status", "OK"),
+            "topology_insufficient_reasons": raw_sim["summary"].get("topology_insufficient_reasons", []),
         },
         "graph": {
             "clusters": len(analysis["clusters"]),
