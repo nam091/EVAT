@@ -30,7 +30,10 @@ export function AppShell({ children, flush = false }: { children: ReactNode; flu
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-slate-950/45" onClick={() => setMobileOpen(false)} aria-hidden />
-          <aside className="relative h-full w-[260px] overflow-y-auto border-r border-subtle shadow-2xl">
+          <aside
+            className="relative h-full w-[min(280px,86vw)] overflow-y-auto border-r border-subtle bg-slate-50 shadow-2xl dark:bg-slate-950"
+            aria-label="Điều hướng chính"
+          >
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
