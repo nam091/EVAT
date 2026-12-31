@@ -307,7 +307,6 @@ export function EvidencePanel({
                   Tải bằng chứng
                 </Button>
               </div>
-              <p className="mt-1.5 text-[10px] text-muted">Có thể kéo thả tệp vào khung này. Nội dung được kiểm tra magic bytes và lưu ngoài CSDL.</p>
             </div>
           )}
           {error ? <ErrorBanner message={error} /> : null}

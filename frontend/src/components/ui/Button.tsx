@@ -23,9 +23,9 @@ const variantClasses: Record<Variant, string> = {
 };
 
 const sizeClasses: Record<Size, string> = {
-  sm: "h-7 px-2.5 text-xs gap-1.5 rounded-md",
-  md: "h-9 px-3.5 text-[13px] gap-2 rounded-lg",
-  icon: "h-8 w-8 text-sm rounded-lg justify-center",
+  sm: "h-[32px] px-3 text-xs gap-1.5 rounded-md",
+  md: "h-[36px] px-3.5 text-[13px] gap-2 rounded-lg",
+  icon: "h-[32px] w-[32px] text-sm rounded-lg justify-center",
 };
 
 export function Button({ variant = "secondary", size = "md", loading = false, icon, className, children, disabled, ...rest }: ButtonProps) {

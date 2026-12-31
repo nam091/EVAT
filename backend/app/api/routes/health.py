@@ -6,6 +6,7 @@ from sqlalchemy import text
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.models import PROJECT_DATA_TABLES
+from app.services import settings_service
 
 router = APIRouter(tags=["health"])
 
@@ -16,6 +17,7 @@ def health():
     db_ok = False
     rls_tables: list[str] = []
     error = None
+    flags = {"enable_cloud_iac": False, "enable_ai_advisory": settings.enable_ai_advisory}
     session = SessionLocal()
     try:
         session.execute(text("SELECT 1"))
@@ -27,6 +29,7 @@ def health():
             )
         ).all()
         rls_tables = sorted(name for name, enabled, forced in rows if enabled and forced)
+        flags = settings_service.get_flags(session)
     except Exception as exc:  # noqa: BLE001
         error = str(exc)[:200]
     finally:
@@ -41,6 +44,6 @@ def health():
         "rls_enabled_tables": len([t for t in expected if t in rls_tables]),
         "rls_expected_tables": len(expected),
         "rls_forced_all": all(t in rls_tables for t in expected),
-        "flags": {"enable_cloud_iac": False, "enable_ai_advisory": settings.enable_ai_advisory},
+        "flags": flags,
         "error": error,
     }

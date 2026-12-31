@@ -326,9 +326,9 @@ export function ProjectsPage() {
                     },
                   ]}
                   testId="projects-more-menu"
-                  buttonClassName="!h-9 !w-9"
+                  buttonClassName="!h-[32px] !w-[32px]"
                 />
-                <Button variant="primary" icon={<Plus className="h-4 w-4" />} onClick={openCreate} data-testid="create-project-button">
+                <Button variant="primary" size="sm" icon={<Plus className="h-4 w-4" />} onClick={openCreate} data-testid="create-project-button">
                   Tạo dự án
                 </Button>
               </>
@@ -365,11 +365,11 @@ export function ProjectsPage() {
           }
         />
       ) : (
-        <div className="grid gap-4 xl:grid-cols-2" data-testid="project-list">
+        <div className="grid gap-4" data-testid="project-list">
           {projects.map((project) => (
             <Card key={project.id} className="flex h-full flex-col" data-testid="project-card">
-              <div className="flex items-start justify-between gap-3 px-4 pt-4">
-                <div className="min-w-0">
+              <div className="flex items-start justify-between gap-3 px-5 pt-4">
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -384,14 +384,14 @@ export function ProjectsPage() {
                     <span className="rounded bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-muted">{project.code}</span>
                     <span>Tạo lúc {formatDateTime(project.created_at)}</span>
                   </div>
-                  {project.description ? <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted">{project.description}</p> : null}
+                  {project.description ? <p className="mt-2 line-clamp-2 max-w-4xl text-xs leading-relaxed text-muted">{project.description}</p> : null}
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <MoreMenu items={menuFor(project)} testId={`project-menu-${project.code}`} />
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-2 px-4 sm:grid-cols-5">
+              <div className="mt-4 grid grid-cols-2 gap-2 px-5 sm:grid-cols-5">
                 <StatTile label="Thành phần" value={project.node_count ?? 0} />
                 <StatTile label="Luồng" value={project.edge_count ?? 0} />
                 <StatTile label="Phát hiện" value={project.finding_count ?? 0} />
@@ -399,7 +399,7 @@ export function ProjectsPage() {
                 <StatTile label="Lượt nạp" value={project.batch_count ?? 0} />
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-subtle px-4 py-3">
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-subtle px-5 py-3">
                 <Button variant="primary" size="sm" icon={<Upload className="h-3.5 w-3.5" />} onClick={() => navigate(`/projects/${project.id}/ingest`)}>
                   Nạp dữ liệu
                 </Button>

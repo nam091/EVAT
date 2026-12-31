@@ -1,4 +1,4 @@
-# EVAT v2.3.2 — Tài liệu API
+# EVAT v2.3.3 — Tài liệu API
 
 - **Base URL**: `http://<host>:<port>/api/v1` (mặc định local `http://127.0.0.1:8090/api/v1`; Docker qua Nginx `http://localhost:8080/api/v1`).
 - **OpenAPI/Swagger** (khi backend chạy): `/api/docs`, `/api/openapi.json`.
@@ -16,13 +16,13 @@
 ```
 
 - **Phân quyền**: `VA_LEAD` và `VA_ENGINEER` đọc/ghi dữ liệu dự án; `DEV_INFRA` chỉ đọc (`403 READ_ONLY_ROLE` khi ghi); `PLATFORM_ADMIN` chỉ dùng `/admin/*` và bị `403 PLATFORM_ADMIN_NO_PROJECT_ACCESS` ở mọi API dự án.
-- **Phạm vi v2.3.2**: giữ toàn bộ bất biến v2.2.0 (không endpoint Attack Tree, không endpoint/bảng lưu What-If, không endpoint xuất Word `.docx`); bổ sung `GET /projects/{project_id}/bundle`, `POST /projects/import-bundle` (portable bundle `.evat.zip`), `GET /projects/{project_id}/export/retest-diff.xlsx` (+ alias `/retest-diff.xlsx`), `GET /projects/{project_id}/retest-diff?baseline_id=&current_id=`, `POST /projects/{project_id}/verifications/import-excel` (round-trip Excel xác minh), Level 0 có `boundaries` khung Trust Boundary và CỔNG BIÊN dedupe theo node/cụm đích. v2.3.2 chỉ bump phiên bản `2.3.2` (health) và thay đổi hiển thị DFD phía client (Spotlight, casing, tách làn, xuất báo cáo) — không thay đổi endpoint/schema.
+- **Phạm vi v2.3.3**: giữ toàn bộ bất biến v2.2.0 (không endpoint Attack Tree, không endpoint/bảng lưu What-If, không endpoint xuất Word `.docx`); bổ sung `GET /projects/{project_id}/bundle`, `POST /projects/import-bundle` (portable bundle `.evat.zip`), `GET /projects/{project_id}/export/retest-diff.xlsx` (+ alias `/retest-diff.xlsx`), `GET /projects/{project_id}/retest-diff?baseline_id=&current_id=`, `POST /projects/{project_id}/verifications/import-excel` (round-trip Excel xác minh), Level 0 có `boundaries` khung Trust Boundary và CỔNG BIÊN dedupe theo node/cụm đích. v2.3.2 chỉ bump phiên bản `2.3.2` (health) và thay đổi hiển thị DFD phía client (Spotlight, casing, tách làn, xuất báo cáo) — không thay đổi endpoint/schema. v2.3.3 bổ sung nhóm API `GET/PUT /settings/ai` (Provider AI, Prompt AI, Giao diện; lưu `app_settings.ai_config`, che API key, RBAC sửa/chỉ đọc) và nâng cấp giao diện (Login/Dự án/Drawer/form/menu/animation) — không thêm bảng/migration.
 
 ## 1. Health & Auth
 
 | Method | Path | Quyền | Mô tả |
 | --- | --- | --- | --- |
-| `GET` | `/health` | Công khai | Trạng thái DB, RLS **10 bảng dự án**, phiên bản `2.3.2`, feature flags |
+| `GET` | `/health` | Công khai | Trạng thái DB, RLS **10 bảng dự án**, phiên bản `2.3.3`, feature flags |
 | `POST` | `/auth/login` | Công khai | Đăng nhập, trả JWT + thông tin người dùng |
 | `GET` | `/auth/me` | Đã đăng nhập | Thông tin người dùng + flags + phiên bản |
 | `GET` | `/auth/demo-accounts` | Công khai | Danh sách tài khoản demo (khi `EVAT_SEED_DEMO_USERS=true`) |
@@ -54,18 +54,18 @@ Content-Type: application/json
 }
 ```
 
-**Health mẫu (v2.3.2)**
+**Health mẫu (v2.3.3)**
 
 ```json
 {
   "status": "ok",
   "db": true,
-  "version": "2.3.2",
+  "version": "2.3.3",
   "app_name": "EVAT — Evidence-based Vulnerability Assessment & Threat modeling",
   "rls_enabled_tables": 10,
   "rls_expected_tables": 10,
   "rls_forced_all": true,
-  "flags": {"enable_cloud_iac": false, "enable_ai_advisory": false},
+  "flags": {"enable_cloud_iac": false, "enable_ai_advisory": false, "ai_endpoint_configured": false},
   "error": null
 }
 ```
@@ -332,7 +332,7 @@ PUT /api/v1/projects/{project_id}/stride/notes
 - `manual_result` (tùy chọn): `NEEDS_REVIEW | MITIGATED | ACCEPTED_RISK | NOT_APPLICABLE` (hoặc rỗng).
 - Gửi `manual_note` rỗng để xóa ghi chú. Ghi audit `stride.note_saved` / `stride.note_cleared`.
 - Ô có `assessment_id` dùng để gắn bằng chứng qua `POST /evidences` với `stride_assessment_id`.
-- `POST /stride/advisory`: khi cờ tắt → `403 AI_ADVISORY_DISABLED`; thiếu endpoint → `422 AI_NOT_CONFIGURED`; kết quả luôn gắn `UNVERIFIED`.
+- `POST /stride/advisory`: khi cờ tắt → `403 AI_ADVISORY_DISABLED`; thiếu endpoint → `422 AI_NOT_CONFIGURED`; kết quả luôn gắn `UNVERIFIED`. Endpoint/model/API key/timeout/temperature/max_tokens và prompt lấy từ `GET/PUT /settings/ai` (lưu `app_settings.ai_config`; fallback biến môi trường `EVAT_AI_*` khi chưa lưu); prompt hỗ trợ các biến `{component}`, `{kind}`, `{trust_boundary}`, `{category}`, `{guided_prompts}`, `{evidence}`.
 
 ## 7. What-If (stateless, không lưu CSDL)
 
@@ -442,7 +442,7 @@ POST /api/v1/projects/{project_id}/snapshots
 {"label": "Baseline trước đánh giá", "kind": "BASELINE"}
 ```
 
-**Retest diff (rút gọn, số liệu demo v2.3.2)**
+**Retest diff (rút gọn, số liệu demo v2.3.3)**
 
 ```json
 {
@@ -489,6 +489,36 @@ POST /api/v1/projects/{project_id}/snapshots
 
 Mọi API `/admin/*` với vai trò khác trả `403 ADMIN_REQUIRED`. `PLATFORM_ADMIN` không gọi được API dự án (`403 PLATFORM_ADMIN_NO_PROJECT_ACCESS`).
 
+## 9b. Cài đặt AI (`/settings/ai`)
+
+| Method | Path | Quyền | Mô tả |
+| --- | --- | --- | --- |
+| `GET` | `/settings/ai` | Đã đăng nhập | Đọc cấu hình AI hiện tại (API key chỉ trả `api_key_configured: true/false`), prompt mặc định, danh sách provider, cờ `enable_ai_advisory`/`ai_endpoint_configured` và `can_edit` |
+| `PUT` | `/settings/ai` | `VA_LEAD`, `PLATFORM_ADMIN` | Cập nhật Provider AI/Prompt AI/toggle AI Advisory; `VA_ENGINEER`/`DEV_INFRA` nhận `403 FORBIDDEN` |
+
+**Cập nhật cấu hình AI**
+
+```json
+PUT /api/v1/settings/ai
+{
+  "provider": "openai_compatible",
+  "endpoint": "http://llm-gateway.internal:8080/v1/chat/completions",
+  "model": "evat-advisory",
+  "api_key": "…",
+  "timeout_seconds": 20,
+  "temperature": 0.1,
+  "max_tokens": 400,
+  "system_prompt": "Thành phần: {component} ({kind})…",
+  "enable_ai_advisory": true
+}
+```
+
+- `provider`: `internal | openai_compatible | azure_openai | ollama | zdr_gateway`; `endpoint` rỗng hoặc URL `http(s)://` tối đa 500 ký tự, không nhúng user/password; `model` tối đa 120 ký tự; `api_key` tối đa 500 ký tự (không bao giờ trả lại nguyên văn), `clear_api_key: true` để xóa, `reset_prompt: true` để khôi phục prompt mặc định; `timeout_seconds` 1–120; `temperature` 0–2; `max_tokens` 50–4000; `system_prompt` 1–4000 ký tự; bật `enable_ai_advisory: true` bắt buộc đã có endpoint (`422 AI_ENDPOINT_REQUIRED`).
+- Response bọc trong `{"ai": {...}}`: `provider`, `endpoint`, `model`, `api_key_configured`, `timeout_seconds`, `temperature`, `max_tokens`, `system_prompt`, `default_system_prompt`, `enable_ai_advisory`, `ai_endpoint_configured`, `can_edit`, `providers`, `updated_at`, `updated_by`.
+- Lưu trong bảng `app_settings` khóa `ai_config` (không migration); `enable_ai_advisory` vẫn ghi qua `feature_flags`; audit `settings.ai_updated` chỉ ghi danh sách trường thay đổi + provider/model/cờ, không ghi API key.
+- Lỗi validate: `422 INVALID_AI_PROVIDER`, `INVALID_AI_ENDPOINT`, `INVALID_AI_MODEL`, `INVALID_AI_API_KEY`, `INVALID_AI_TIMEOUT`, `INVALID_AI_TEMPERATURE`, `INVALID_AI_MAX_TOKENS`, `INVALID_AI_PROMPT`, `AI_ENDPOINT_REQUIRED`.
+- Cấu hình này được `POST /projects/{project_id}/stride/advisory` dùng trực tiếp; mặc định AI Advisory tắt và output luôn `UNVERIFIED`.
+
 ## 10. Bảng mã lỗi chính
 
 | HTTP | Mã | Ngữ cảnh |
@@ -499,7 +529,7 @@ Mọi API `/admin/*` với vai trò khác trả `403 ADMIN_REQUIRED`. `PLATFORM_
 | 404 | `NOT_FOUND`, `PROJECT_NOT_FOUND`, `FINDING_NOT_FOUND`, `VERIFICATION_NOT_FOUND`, `SNAPSHOT_NOT_FOUND`, `CLUSTER_NOT_FOUND`, `NODE_NOT_FOUND`, `EDGE_NOT_FOUND`, `STRIDE_TARGET_NOT_FOUND`, `EVIDENCE_NOT_FOUND`, `EVIDENCE_FILE_MISSING` | Không tìm thấy tài nguyên |
 | 409 | `PROJECT_FINALIZED`, `PROJECT_CODE_EXISTS` | Xung đột trạng thái/mã dự án |
 | 413 | `EVIDENCE_TOO_LARGE`, `BUNDLE_TOO_LARGE`, `EXCEL_TOO_LARGE` | Tệp bằng chứng vượt quá 10 MB / bundle vượt giới hạn upload / Excel xác minh vượt quá 15 MB |
-| 422 | `VALIDATION_ERROR`, `VERIFICATION_INVALID`, `INVALID_SNAPSHOT_LABEL`, `INVALID_STRIDE_CATEGORY`, `INVALID_ACTION`, `AI_NOT_CONFIGURED`, `FILE_TOO_LARGE`, `ZIP_BOMB`, `ZIP_PATH_TRAVERSAL`, các mã lỗi parser; `INVALID_FILENAME`, `UNSUPPORTED_EVIDENCE_TYPE`, `EMPTY_FILE`, `MIME_MISMATCH`, `INVALID_MAGIC_BYTES`, `EVIDENCE_TARGET_REQUIRED`, `INVALID_STRIDE_ASSESSMENT`; `INVALID_OVERRIDE_FIELDS`, `INVALID_TRUST_BOUNDARY`, `INVALID_ZONE`, `NO_OVERRIDE_FIELDS`, `INVALID_MERGE`; `BULK_FILTER_REQUIRED`, `BULK_NO_FINDINGS`, `FINDINGS_NOT_FOUND`, `INVALID_BULK_FILTER`; `WHAT_IF_NO_ACTIONS`, `INVALID_WHAT_IF_ACTION`, `WHAT_IF_TARGET_NOT_FOUND`; `INVALID_KNOWLEDGE_FILE`, `INVALID_KNOWLEDGE_JSON`, `INVALID_KNOWLEDGE_SCHEMA`; `BUNDLE_INVALID`, `BUNDLE_INTEGRITY_ERROR`, `BUNDLE_ZIP_BOMB`, `EXCEL_IMPORT_INVALID` | Dữ liệu đầu vào không hợp lệ (không trả 500) |
+| 422 | `VALIDATION_ERROR`, `VERIFICATION_INVALID`, `INVALID_SNAPSHOT_LABEL`, `INVALID_STRIDE_CATEGORY`, `INVALID_ACTION`, `AI_NOT_CONFIGURED`, `FILE_TOO_LARGE`, `ZIP_BOMB`, `ZIP_PATH_TRAVERSAL`, các mã lỗi parser; `INVALID_FILENAME`, `UNSUPPORTED_EVIDENCE_TYPE`, `EMPTY_FILE`, `MIME_MISMATCH`, `INVALID_MAGIC_BYTES`, `EVIDENCE_TARGET_REQUIRED`, `INVALID_STRIDE_ASSESSMENT`; `INVALID_OVERRIDE_FIELDS`, `INVALID_TRUST_BOUNDARY`, `INVALID_ZONE`, `NO_OVERRIDE_FIELDS`, `INVALID_MERGE`; `BULK_FILTER_REQUIRED`, `BULK_NO_FINDINGS`, `FINDINGS_NOT_FOUND`, `INVALID_BULK_FILTER`; `WHAT_IF_NO_ACTIONS`, `INVALID_WHAT_IF_ACTION`, `WHAT_IF_TARGET_NOT_FOUND`; `INVALID_KNOWLEDGE_FILE`, `INVALID_KNOWLEDGE_JSON`, `INVALID_KNOWLEDGE_SCHEMA`; `BUNDLE_INVALID`, `BUNDLE_INTEGRITY_ERROR`, `BUNDLE_ZIP_BOMB`, `EXCEL_IMPORT_INVALID`; `INVALID_AI_PROVIDER`, `INVALID_AI_ENDPOINT`, `INVALID_AI_MODEL`, `INVALID_AI_API_KEY`, `INVALID_AI_TIMEOUT`, `INVALID_AI_TEMPERATURE`, `INVALID_AI_MAX_TOKENS`, `INVALID_AI_PROMPT`, `AI_ENDPOINT_REQUIRED` | Dữ liệu đầu vào không hợp lệ (không trả 500) |
 | 500 | `EVIDENCE_STORAGE_ERROR` | Lỗi ghi tệp bằng chứng trên máy chủ |
 | 502 | `AI_GATEWAY_ERROR` | Endpoint AI nội bộ lỗi khi đã bật Advisory |
 
@@ -508,5 +538,5 @@ Mọi API `/admin/*` với vai trò khác trả `403 ADMIN_REQUIRED`. `PLATFORM_
 - Tất cả thời gian API trả ISO-8601 UTC; giao diện hiển thị `dd/mm/yyyy hh:mm:ss UTC+7`.
 - Upload dùng `multipart/form-data`; kích thước tối đa mặc định 50 MB cho dữ liệu nạp/bundle (`EVAT_MAX_UPLOAD_BYTES`), 10 MB cho bằng chứng (`EVAT_MAX_EVIDENCE_BYTES`, hard cap) và 15 MB cho Excel xác minh (`verifications/import-excel`).
 - API dự án trả `Cache-Control: no-store`; token JWT hợp lệ theo `EVAT_ACCESS_TOKEN_TTL_MINUTES`.
-- Không có endpoint nào gọi tài nguyên ngoài; AI Advisory chỉ gọi `EVAT_AI_ENDPOINT` do quản trị cấu hình.
+- Không có endpoint nào gọi tài nguyên ngoài; AI Advisory chỉ gọi endpoint nội bộ do người dùng cấu hình qua `PUT /settings/ai` (hoặc fallback `EVAT_AI_ENDPOINT`).
 - Không có endpoint lưu What-If hay Attack Tree; không có endpoint xuất Word `.docx`.

@@ -241,12 +241,14 @@
 
   .evat-input {
     width: 100%;
+    min-height: 36px;
     border-radius: 7px;
     border: 1px solid var(--border-subtle);
     background-color: var(--surface);
     color: var(--text-primary);
     padding: 7px 10px;
     font-size: 13px;
+    line-height: 20px;
     outline: none;
     transition: border-color 140ms ease, box-shadow 140ms ease;
   }
@@ -466,6 +468,20 @@
   transition: width 320ms ease-out;
 }
 
+@keyframes evat-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.evat-bar-grow {
+  transform-origin: left center;
+  animation: evat-bar-grow 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 .evat-canvas-grid {
   background-image: radial-gradient(var(--diagram-canvas-dot) 1px, transparent 1px);
   background-size: 20px 20px;
@@ -496,7 +512,8 @@
   .whatif-eliminated-dash,
   .pop-in,
   .collapse-in,
-  .theme-icon-rotate {
+  .theme-icon-rotate,
+  .evat-bar-grow {
     animation: none !important;
   }
   .modal-backdrop,

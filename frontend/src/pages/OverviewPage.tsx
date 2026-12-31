@@ -384,11 +384,11 @@ export function OverviewPage({ project }: { project: Project }) {
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Crown Jewel</p>
-                    <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink">{kpi.attack.crown_jewels.length}</p>
+                    <AnimatedNumber value={kpi.attack.crown_jewels.length} delay={40} className="mt-0.5 block text-lg font-semibold text-ink" />
                   </div>
                   <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Điểm vào</p>
-                    <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink">{kpi.attack.entry_points.length}</p>
+                    <AnimatedNumber value={kpi.attack.entry_points.length} delay={60} className="mt-0.5 block text-lg font-semibold text-ink" />
                   </div>
                   <div className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Liên miền</p>
@@ -462,10 +462,12 @@ export function OverviewPage({ project }: { project: Project }) {
                           </span>
                           <span className="w-24 shrink-0">
                             <span className="block h-1.5 w-full overflow-hidden rounded-full bg-canvas ring-1 ring-subtle">
-                              <span className="kpi-bar-fill block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, cp.exposure_reduction_pct)}%` }} />
+                              <span className="kpi-bar-fill evat-bar-grow block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, cp.exposure_reduction_pct)}%` }} />
                             </span>
                           </span>
-                          <span className="w-11 shrink-0 text-right text-[11px] font-semibold tabular-nums text-primary">-{cp.exposure_reduction_pct}%</span>
+                          <span className="w-11 shrink-0 text-right text-[11px] font-semibold tabular-nums text-primary">
+                            <AnimatedNumber value={cp.exposure_reduction_pct} decimals={Number.isInteger(cp.exposure_reduction_pct) ? 0 : 1} prefix="-" suffix="%" />
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -484,30 +486,30 @@ export function OverviewPage({ project }: { project: Project }) {
                       { label: "Thành phần", value: kpi.graph.raw_nodes },
                       { label: "Luồng", value: kpi.graph.raw_edges },
                       { label: "Outlier", value: kpi.graph.outliers },
-                    ].map((tile) => (
+                    ].map((tile, index) => (
                       <div key={tile.label} className="rounded-lg border border-subtle bg-canvas/50 px-3 py-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">{tile.label}</p>
-                        <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink">{tile.value}</p>
+                        <AnimatedNumber value={tile.value} delay={index * 30} className="mt-0.5 block text-lg font-semibold text-ink" />
                       </div>
                     ))}
                   </div>
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     <div className="flex items-center justify-between rounded-lg border border-subtle px-3 py-2 text-xs">
                       <span className="text-muted">Mạng</span>
-                      <strong className="tabular-nums text-ink">{kpi.graph.layers.network}</strong>
+                      <strong className="tabular-nums text-ink"><AnimatedNumber value={kpi.graph.layers.network} delay={60} /></strong>
                     </div>
                     <div className="flex items-center justify-between rounded-lg border border-subtle px-3 py-2 text-xs">
                       <span className="text-muted">App / K8s</span>
-                      <strong className="tabular-nums text-ink">{kpi.graph.layers.app_k8s}</strong>
+                      <strong className="tabular-nums text-ink"><AnimatedNumber value={kpi.graph.layers.app_k8s} delay={80} /></strong>
                     </div>
                     <div className="flex items-center justify-between rounded-lg border border-subtle px-3 py-2 text-xs">
                       <span className="text-muted">AD</span>
-                      <strong className="tabular-nums text-ink">{kpi.graph.layers.ad}</strong>
+                      <strong className="tabular-nums text-ink"><AnimatedNumber value={kpi.graph.layers.ad} delay={100} /></strong>
                     </div>
                   </div>
                   <div className="mt-3 flex items-center gap-2 text-[11px] text-muted">
                     <Layers className="h-3.5 w-3.5" aria-hidden />
-                    Crown Jewel hiện có: <strong className="text-ink">{kpi.graph.crown_jewels}</strong>
+                    Crown Jewel hiện có: <strong className="text-ink"><AnimatedNumber value={kpi.graph.crown_jewels} delay={100} /></strong>
                   </div>
                 </CardBody>
               </Card>

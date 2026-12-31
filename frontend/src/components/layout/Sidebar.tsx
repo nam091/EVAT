@@ -11,6 +11,7 @@ import {
   Moon,
   Settings,
   ShieldAlert,
+  SlidersHorizontal,
   Sun,
   Waypoints,
 } from "lucide-react";
@@ -25,7 +26,7 @@ import { cn } from "../ui/cn";
 
 const SIDEBAR_COLLAPSED_KEY = "evat_sidebar_collapsed";
 
-type NavKey = "projects" | "diagram" | "stride" | "verifications" | "overview";
+type NavKey = "projects" | "diagram" | "stride" | "verifications" | "overview" | "settings";
 type NavItem = {
   key: NavKey;
   label: string;
@@ -48,6 +49,10 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { key: "verifications", label: "Xác minh & Tồn dư", icon: ClipboardCheck, page: "verifications" },
       { key: "overview", label: "Tổng quan & Retest", icon: Gauge, page: "overview" },
     ],
+  },
+  {
+    label: "Hệ thống",
+    items: [{ key: "settings", label: "Cài đặt", icon: SlidersHorizontal, page: null }],
   },
 ];
 
@@ -214,11 +219,14 @@ export function SidebarContent({
       NAV_GROUPS.flatMap((group) =>
         group.items.map((item) => {
           const needsProject = item.page !== null;
-          const target = needsProject ? (projectId ? `/projects/${projectId}/${item.page}` : "") : "/projects";
+          const target =
+            item.key === "settings" ? "/settings" : needsProject ? (projectId ? `/projects/${projectId}/${item.page}` : "") : "/projects";
           const active =
-            item.key === "projects"
-              ? route.segments[0] === "projects" && (activePage === "projects" || activePage === "ingest" || !route.segments[2])
-              : route.segments[0] === "projects" && activePage === item.page;
+            item.key === "settings"
+              ? route.segments[0] === "settings"
+              : item.key === "projects"
+                ? route.segments[0] === "projects" && (activePage === "projects" || activePage === "ingest" || !route.segments[2])
+                : route.segments[0] === "projects" && activePage === item.page;
           const badge =
             item.key === "diagram" ? badges.paths : item.key === "verifications" ? badges.unverified : 0;
           return { ...item, target, active, needsProject, badge };
@@ -335,12 +343,12 @@ export function SidebarContent({
               className="rounded-full border border-subtle bg-canvas px-1.5 py-0.5 font-mono text-[9px] font-semibold leading-none text-muted"
               data-testid="sidebar-version"
             >
-              v2.3.2
+              v2.3.3
             </span>
           </div>
         ) : (
           <span data-testid="sidebar-version" className="sr-only">
-            v2.3.2
+            v2.3.3
           </span>
         )}
         {onToggleCollapse ? (
@@ -494,6 +502,32 @@ export function SidebarContent({
       </nav>
 
       <div className={cn("mt-auto shrink-0 border-t border-slate-200/80 dark:border-slate-800/80", collapsed ? "px-2 py-3" : "px-3 py-3")}>
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={() => go("/settings")}
+            data-testid="nav-settings"
+            title={collapsed ? "Cài đặt" : undefined}
+            aria-current={route.segments[0] === "settings" ? "page" : undefined}
+            className={cn(
+              "group relative mb-1 flex w-full items-center rounded-lg text-left text-[13px] font-medium transition-colors duration-[160ms]",
+              collapsed ? "h-10 justify-center px-0" : "gap-2.5 px-3 py-2",
+              route.segments[0] === "settings" ? "bg-primary/10 text-primary" : "text-muted hover:bg-primary/5 hover:text-ink",
+            )}
+          >
+            <SlidersHorizontal className={cn("shrink-0", collapsed ? "h-[18px] w-[18px]" : "h-4 w-4")} aria-hidden />
+            {!collapsed ? <span>Cài đặt</span> : null}
+            {collapsed ? (
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-full top-1/2 z-[60] ml-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                Cài đặt
+              </span>
+            ) : null}
+          </button>
+        ) : null}
+
         {isAdmin ? (
           <button
             type="button"

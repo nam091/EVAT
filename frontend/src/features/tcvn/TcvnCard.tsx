@@ -1,6 +1,6 @@
 import { TCVN_DISCLAIMER, TCVN_LEVEL_COLORS } from "../../lib/format";
 import type { TcvnGroup, TcvnPayload } from "../../lib/types";
-import { Badge, Card, CardBody, CardHeader } from "../../components/ui";
+import { AnimatedNumber, Badge, Card, CardBody, CardHeader } from "../../components/ui";
 
 function statusTone(status: TcvnGroup["status"]): "pass" | "medium" | "high" {
   if (status === "COMPLIANT") return "pass";
@@ -37,13 +37,13 @@ export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
                 </div>
                 <div className="mt-2 flex items-center justify-between text-[10px] text-muted">
                   <span>
-                    <strong className="text-ink">{group.unresolved}</strong>/{group.total} phát hiện cần xử lý
+                    <strong className="text-ink"><AnimatedNumber value={group.unresolved} /></strong>/{group.total} phát hiện cần xử lý
                   </span>
-                  <span>Cao/NT {group.high_critical}</span>
+                  <span>Cao/NT <AnimatedNumber value={group.high_critical} /></span>
                 </div>
                 <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-canvas ring-1 ring-subtle">
                   <div
-                    className="h-full rounded-full"
+                    className="evat-bar-grow h-full rounded-full"
                     style={{
                       width: `${unresolvedPct}%`,
                       backgroundColor: group.high_critical > 0 ? "var(--sev-critical-bg)" : "var(--warn)",
@@ -73,7 +73,7 @@ export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
                   <span className="text-[11px] font-semibold text-ink">{level.name}</span>
                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: TCVN_LEVEL_COLORS[level.level] ?? "#94a3b8" }} />
                 </div>
-                <p className="mt-1 text-[18px] font-semibold tabular-nums text-ink">{level.unresolved}</p>
+                <AnimatedNumber value={level.unresolved} className="mt-1 block text-[18px] font-semibold text-ink" />
                 <p className="text-[10px] leading-snug text-muted">phát hiện ánh xạ</p>
               </div>
             ))}

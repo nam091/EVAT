@@ -486,7 +486,7 @@ export function IngestPage({ project }: { project: Project }) {
             {canWrite && transitions.length > 0 ? (
               <Select
                 aria-label="Đổi trạng thái dự án"
-                className="w-[168px]"
+                className="w-[168px] [&_select]:h-[32px] [&_select]:min-h-0 [&_select]:py-1"
                 value=""
                 disabled={statusBusy}
                 onChange={(e) => {
@@ -502,11 +502,11 @@ export function IngestPage({ project }: { project: Project }) {
                 ))}
               </Select>
             ) : null}
-            <Button variant="secondary" icon={<Waypoints className="h-4 w-4" />} onClick={() => navigate(`/projects/${project.id}/diagram`)}>
+            <Button variant="secondary" size="sm" icon={<Waypoints className="h-4 w-4" />} onClick={() => navigate(`/projects/${project.id}/diagram`)}>
               Sơ đồ DFD
             </Button>
             {hasData ? (
-              <Button variant="primary" icon={<Activity className="h-4 w-4" />} onClick={() => navigate(`/projects/${project.id}/verifications`)}>
+              <Button variant="primary" size="sm" icon={<Activity className="h-4 w-4" />} onClick={() => navigate(`/projects/${project.id}/verifications`)}>
                 Xác minh &amp; Tồn dư
               </Button>
             ) : null}

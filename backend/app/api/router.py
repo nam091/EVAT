@@ -14,6 +14,7 @@ from app.api.routes import (
     knowledge,
     overview,
     projects,
+    settings,
     stride,
     tcvn,
     verifications,
@@ -35,5 +36,6 @@ api_router.include_router(tcvn.router)
 api_router.include_router(what_if.router)
 api_router.include_router(evidences.router)
 api_router.include_router(knowledge.router)
+api_router.include_router(settings.router)
 api_router.include_router(admin.router)
 api_router.include_router(architecture.router)

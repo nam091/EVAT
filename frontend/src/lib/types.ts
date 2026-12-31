@@ -32,6 +32,38 @@ export interface Flags {
   ai_endpoint_configured?: boolean;
 }
 
+export interface AiSettings {
+  provider: string;
+  endpoint: string;
+  model: string;
+  api_key_configured: boolean;
+  timeout_seconds: number;
+  temperature: number;
+  max_tokens: number;
+  system_prompt: string;
+  default_system_prompt: string;
+  enable_ai_advisory: boolean;
+  ai_endpoint_configured: boolean;
+  can_edit: boolean;
+  providers: string[];
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface AiSettingsUpdate {
+  provider?: string;
+  endpoint?: string;
+  model?: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+  timeout_seconds?: number;
+  temperature?: number;
+  max_tokens?: number;
+  system_prompt?: string;
+  reset_prompt?: boolean;
+  enable_ai_advisory?: boolean;
+}
+
 export interface DemoAccount {
   username: string;
   password: string;

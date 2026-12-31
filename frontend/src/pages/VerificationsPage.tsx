@@ -205,6 +205,7 @@ export function VerificationsPage({ project }: { project: Project }) {
             <Button variant="secondary" size="sm" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => void load()} disabled={loading}>
               Tải lại
             </Button>
+            <ExportMenu items={exportItems} disabled={exporting !== null} />
             <MoreMenu
               items={[
                 {
@@ -217,9 +218,8 @@ export function VerificationsPage({ project }: { project: Project }) {
                 },
               ]}
               testId="verifications-more-menu"
-              buttonClassName="!h-8 !w-8"
+              buttonClassName="!h-[32px] !w-[32px]"
             />
-            <ExportMenu items={exportItems} disabled={exporting !== null} />
           </>
         }
       />

@@ -317,20 +317,16 @@ function NodeDetailDrawer({
         </span>
       }
       footer={
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-muted">
-            {readOnly ? "Chế độ chỉ đọc — không thể ghi nhận xác minh." : "Chọn phát hiện để xác minh ngay tại đây."}
-          </span>
-          <div className="flex items-center gap-2">
-            {canOpenSubdiagram && node.is_cluster ? (
-              <Button variant="primary" icon={<Waypoints className="h-4 w-4" />} onClick={() => onOpenSubdiagram(node.id)} data-testid="open-subdiagram">
-                Mở sơ đồ con
-              </Button>
-            ) : null}
-            <Button variant="secondary" onClick={onClose}>
-              Đóng
+        <div className="flex items-center justify-end gap-2">
+          {readOnly ? <span className="mr-auto text-[11px] text-muted">Chỉ đọc</span> : null}
+          {canOpenSubdiagram && node.is_cluster ? (
+            <Button variant="primary" icon={<Waypoints className="h-4 w-4" />} onClick={() => onOpenSubdiagram(node.id)} data-testid="open-subdiagram">
+              Mở sơ đồ con
             </Button>
-          </div>
+          ) : null}
+          <Button variant="secondary" onClick={onClose}>
+            Đóng
+          </Button>
         </div>
       }
     >
@@ -582,7 +578,6 @@ function EdgeDetailDrawer({
           <div className="flex items-center justify-between gap-2">
             <Button
               variant="danger"
-              size="sm"
               loading={busy === "DISMISS"}
               disabled={busy !== null || edge.can_dismiss === false}
               onClick={() => void runAction("DISMISS")}
@@ -625,7 +620,7 @@ function EdgeDetailDrawer({
           <InfoNote tone="warning" className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden />
             <span>
-              Luồng này được <strong>suy luận</strong> từ dữ liệu tĩnh (kiến trúc/manifest), chưa có bằng chứng quan sát trực tiếp. Hãy xác nhận bằng log/cấu hình thực tế hoặc bỏ luồng nếu không tồn tại.
+              Luồng <strong>suy luận</strong> từ dữ liệu tĩnh — xác nhận hoặc bỏ.
             </span>
           </InfoNote>
         ) : null}
@@ -633,7 +628,7 @@ function EdgeDetailDrawer({
         {edge.is_boundary_crossing && (!edge.has_tls || !edge.has_auth) ? (
           <InfoNote tone="warning" className="flex items-start gap-2">
             <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden />
-            <span>Luồng cắt biên nhưng chưa được xác nhận đủ mã hóa/xác thực — được tính là tín hiệu STRIDE cho luồng.</span>
+            <span>Cắt biên nhưng thiếu TLS/xác thực.</span>
           </InfoNote>
         ) : null}
 
@@ -673,7 +668,7 @@ function EdgeDetailDrawer({
               id="edge-note"
               data-testid="edge-note"
               className="evat-input min-h-[72px] resize-y"
-              placeholder="vd: Xác nhận từ log firewall ngày…, hoặc lý do bỏ luồng…"
+              placeholder="Xác nhận từ log firewall hoặc lý do bỏ…"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               maxLength={1000}
@@ -1139,39 +1134,6 @@ export function DiagramPage({ project }: { project: Project }) {
       testId: "diagram-lint-button",
     },
     {
-      label: "PNG 2x (nền trắng)",
-      icon: <ImageIcon className="h-3.5 w-3.5" />,
-      onClick: () => void handleExportPng(2),
-      disabled: !layout || layout.nodes.length === 0 || exporting,
-      dividerBefore: true,
-      testId: "diagram-export-png-2x",
-    },
-    {
-      label: "PNG 3x (nền trắng)",
-      icon: <ImageIcon className="h-3.5 w-3.5" />,
-      onClick: () => void handleExportPng(3),
-      disabled: !layout || layout.nodes.length === 0 || exporting,
-      testId: "diagram-export-png-3x",
-    },
-    {
-      label: "Xuất SVG",
-      icon: <FileImage className="h-3.5 w-3.5" />,
-      onClick: handleExportSvg,
-      disabled: !layout || layout.nodes.length === 0 || exporting,
-      testId: "diagram-export-svg",
-    },
-    ...(!subcluster
-      ? [
-          {
-            label: "Xuất Draw.io",
-            icon: <Workflow className="h-3.5 w-3.5" />,
-            onClick: () => void handleExportDrawio(),
-            disabled: loading,
-            testId: "diagram-export-drawio",
-          },
-        ]
-      : []),
-    {
       label: "Xem JSON dữ liệu",
       icon: <FileJson2 className="h-3.5 w-3.5" />,
       onClick: () => setJsonOpen(true),
@@ -1482,7 +1444,7 @@ export function DiagramPage({ project }: { project: Project }) {
             disabled={!layout || layout.nodes.length === 0 || exporting}
             testId="diagram-export-menu"
           />
-          <MoreMenu items={menuItems} testId="diagram-more-menu" buttonClassName="!h-8 !w-8" />
+          <MoreMenu items={menuItems} testId="diagram-more-menu" buttonClassName="!h-[32px] !w-[32px]" />
         </div>
       </div>
 

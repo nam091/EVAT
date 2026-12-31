@@ -1,5 +1,7 @@
 import type {
   AdminUser,
+  AiSettings,
+  AiSettingsUpdate,
   AuditLog,
   BulkVerificationPayload,
   BulkVerificationResponse,
@@ -333,6 +335,10 @@ export const api = {
     exportRetestDiffXlsx: (projectId: string, filename: string, baselineId: string, currentId?: string) =>
       download(`/projects/${projectId}/export/retest-diff.xlsx`, filename, { baseline_id: baselineId, current_id: currentId || undefined }),
     exportDrawio: (projectId: string, filename: string) => download(`/projects/${projectId}/export/diagram.drawio`, filename),
+  },
+  settings: {
+    getAi: () => request<{ ai: AiSettings }>("/settings/ai"),
+    updateAi: (payload: AiSettingsUpdate) => request<{ ai: AiSettings }>("/settings/ai", { method: "PUT", body: payload }),
   },
   admin: {
     users: () => request<{ users: AdminUser[] }>("/admin/users"),

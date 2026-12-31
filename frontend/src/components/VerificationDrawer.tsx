@@ -5,7 +5,6 @@ import {
   CONTROL_LABELS,
   DOMAIN_LABELS,
   EXPOSURE_LABELS,
-  SEVERITY_LABELS,
   STRIDE_LABELS,
   STRIDE_NAMES_VI,
   VERIFICATION_STATUS_LABELS,
@@ -34,12 +33,12 @@ import {
   VerificationBadge,
 } from "./ui";
 
-const STATUS_OPTIONS: { value: VerificationStatus; hint: string }[] = [
-  { value: "CONFIRMED", hint: "Lỗ hổng tồn tại theo bằng chứng — giữ nguyên mức gốc." },
-  { value: "MITIGATED_BY_CONTROL", hint: "Có kiểm soát bù thực tế — bắt buộc chọn loại kiểm soát." },
-  { value: "FALSE_POSITIVE", hint: "Bằng chứng cho thấy đây không phải lỗ hổng thực." },
-  { value: "NOT_APPLICABLE", hint: "Không áp dụng cho ngữ cảnh của tài sản." },
-  { value: "UNVERIFIED", hint: "Chưa có kết luận — giữ nguyên mức gốc và chờ xác minh." },
+const STATUS_OPTIONS: VerificationStatus[] = [
+  "CONFIRMED",
+  "MITIGATED_BY_CONTROL",
+  "FALSE_POSITIVE",
+  "NOT_APPLICABLE",
+  "UNVERIFIED",
 ];
 
 const FLAG_LABELS: Record<string, string> = {
@@ -232,7 +231,7 @@ export function VerificationDrawer({
             <div className="flex items-center justify-between gap-2">
               <div>
                 {existing ? (
-                  <Button variant="danger" size="sm" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete(true)} data-testid="verify-delete">
+                  <Button variant="danger" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete(true)} data-testid="verify-delete">
                     Xóa xác minh
                   </Button>
                 ) : null}
@@ -356,7 +355,7 @@ export function VerificationDrawer({
                   <div className="rounded-lg border border-subtle bg-canvas/50 p-3 text-xs leading-relaxed text-ink/90 whitespace-pre-wrap">{existing.evidence_note}</div>
                 </div>
               ) : (
-                <InfoNote>Phát hiện này chưa được xác minh. Cần kỹ sư VA hoặc trưởng nhóm VA ghi nhận bằng chứng.</InfoNote>
+                <InfoNote>Phát hiện chưa được xác minh.</InfoNote>
               )
             ) : (
               <div className="space-y-4">
@@ -364,27 +363,24 @@ export function VerificationDrawer({
                   <legend className="evat-label">Trạng thái xác minh</legend>
                   <div className="space-y-1.5">
                     {STATUS_OPTIONS.map((option) => {
-                      const selected = status === option.value;
+                      const selected = status === option;
                       return (
                         <label
-                          key={option.value}
-                          data-testid={`verify-status-${option.value}`}
+                          key={option}
+                          data-testid={`verify-status-${option}`}
                           className={[
-                            "flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 transition-colors",
+                            "flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 transition-colors",
                             selected ? "border-primary bg-primary/5 ring-1 ring-primary/25" : "border-subtle bg-surface hover:border-primary/40",
                           ].join(" ")}
                         >
                           <input
                             type="radio"
                             name={`verify-status-${finding.finding_ref_id}`}
-                            className="mt-0.5 h-3.5 w-3.5 accent-[var(--primary)]"
+                            className="h-3.5 w-3.5 accent-[var(--primary)]"
                             checked={selected}
-                            onChange={() => setStatus(option.value)}
+                            onChange={() => setStatus(option)}
                           />
-                          <span className="min-w-0">
-                            <span className="block text-[13px] font-medium text-ink">{VERIFICATION_STATUS_LABELS[option.value]}</span>
-                            <span className="mt-0.5 block text-[11px] leading-snug text-muted">{option.hint}</span>
-                          </span>
+                          <span className="text-[13px] font-medium text-ink">{VERIFICATION_STATUS_LABELS[option]}</span>
                         </label>
                       );
                     })}
@@ -409,19 +405,7 @@ export function VerificationDrawer({
                         </option>
                       ))}
                     </Select>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-                      Phân vùng cách ly / K8s NetworkPolicy (kiểm soát mạnh): giảm tối đa 2 bậc, còn 1 bậc nếu có cảnh báo di chuyển ngang. Firewall vành đai, WAF, mTLS, INTERNAL_ONLY, Khác: giảm tối đa 1 bậc, không giảm nếu có cảnh báo di chuyển ngang.
-                    </p>
                   </div>
-                ) : null}
-
-                {finding.lateral_movement_warning ? (
-                  <InfoNote tone="warning" className="flex items-start gap-2">
-                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" aria-hidden />
-                    <span>
-                      Phát hiện mang cờ cấu trúc cho phép di chuyển ngang (vd: CVE nghiêm trọng, privileged, hostNetwork, any-any, DCSync, bí mật dạng rõ). Cảnh báo này được giữ nguyên khi chỉnh sửa và làm giảm hiệu lực của kiểm soát bù.
-                    </span>
-                  </InfoNote>
                 ) : null}
 
                 <div>
@@ -432,13 +416,12 @@ export function VerificationDrawer({
                     id="verify-note"
                     data-testid="verify-note"
                     className="evat-input min-h-[92px] resize-y"
-                    placeholder="Mô tả bằng chứng cụ thể: log, cấu hình, lệnh kiểm tra, người thực hiện, thời điểm…"
+                    placeholder="Mô tả bằng chứng (log, cấu hình, thời điểm…)"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                     maxLength={4000}
                   />
-                  <div className="mt-1 flex items-center justify-between text-[11px] text-muted">
-                    <span>Tối thiểu 3 ký tự, bắt buộc cho mọi trạng thái.</span>
+                  <div className="mt-1 flex items-center justify-end text-[11px] text-muted">
                     <span className="tabular-nums">{note.length}/4000</span>
                   </div>
                 </div>
@@ -451,10 +434,6 @@ export function VerificationDrawer({
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                       <SeverityBadge severity={preview.residual_severity} />
                       <Badge tone="neutral">Phơi nhiễm: {EXPOSURE_LABELS[preview.effective_exposure as keyof typeof EXPOSURE_LABELS] ?? preview.effective_exposure}</Badge>
-                      <span className="text-[11px] text-muted">
-                        từ mức gốc {SEVERITY_LABELS[finding.original_severity]}
-                        {finding.lateral_movement_warning ? " · có cảnh báo di chuyển ngang" : ""}
-                      </span>
                     </div>
                   ) : previewError ? (
                     <p className="mt-1.5 text-xs text-warn">{previewError}</p>

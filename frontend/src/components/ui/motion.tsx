@@ -15,6 +15,7 @@ export function AnimatedNumber({
   prefix = "",
   suffix = "",
   duration = 280,
+  delay = 0,
   className,
   testId,
 }: {
@@ -23,6 +24,7 @@ export function AnimatedNumber({
   prefix?: string;
   suffix?: string;
   duration?: number;
+  delay?: number;
   className?: string;
   testId?: string;
 }) {
@@ -38,26 +40,34 @@ export function AnimatedNumber({
       return;
     }
     let frame = 0;
-    const started = performance.now();
-    const tick = (now: number) => {
-      const progress = Math.min(1, (now - started) / duration);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const next = from + (safeValue - from) * eased;
-      setDisplay(next);
-      if (progress < 1) {
-        frame = window.requestAnimationFrame(tick);
-      } else {
-        currentRef.current = safeValue;
-        setDisplay(safeValue);
-      }
+    let timer = 0;
+    const start = () => {
+      const started = performance.now();
+      const tick = (now: number) => {
+        const progress = Math.min(1, (now - started) / duration);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const next = from + (safeValue - from) * eased;
+        setDisplay(next);
+        if (progress < 1) {
+          frame = window.requestAnimationFrame(tick);
+        } else {
+          currentRef.current = safeValue;
+          setDisplay(safeValue);
+        }
+      };
+      frame = window.requestAnimationFrame(tick);
     };
-    frame = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(frame);
-  }, [safeValue, duration]);
+    if (delay > 0) timer = window.setTimeout(start, delay);
+    else start();
+    return () => {
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [safeValue, duration, delay]);
 
   const text = decimals > 0 ? display.toFixed(decimals) : Math.round(display).toLocaleString("vi-VN");
   return (
-    <span className={cn("tabular-nums", className)} data-testid={testId}>
+    <span className={cn("tabular-nums", className)} data-testid={testId} data-animated-number="true">
       {prefix}
       {text}
       {suffix}

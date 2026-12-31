@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Eye, EyeOff, Lock, LogIn, Moon, ShieldCheck, Sun, User as UserIcon, Waypoints, Workflow } from "lucide-react";
+import { Eye, EyeOff, Lock, LogIn, Moon, Sun, User as UserIcon } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
-import { ROLE_LABELS, ROLE_SHORT } from "../lib/format";
 import { navigate } from "../lib/router";
 import type { DemoAccount } from "../lib/types";
 import { useAuthStore } from "../stores/auth";
 import { useThemeStore } from "../stores/theme";
 import { Button, ErrorBanner, cn } from "../components/ui";
-
-const FEATURES = [
-  { icon: ShieldCheck, title: "VA-first, bằng chứng trước", text: "Mỗi phát hiện đi kèm bằng chứng và trạng thái xác minh; không kết luận an toàn khi chưa kiểm chứng." },
-  { icon: Waypoints, title: "DFD & STRIDE hợp nhất", text: "Sơ đồ luồng dữ liệu sinh từ dữ liệu thật, ma trận STRIDE tự động bám theo tài sản và luồng cắt biên." },
-  { icon: Workflow, title: "Mô phỏng đường tấn công", text: "Tính lại đường tấn công tới Crown Jewel ngay khi bạn ghi nhận kiểm soát giảm thiểu." },
-];
 
 export function LoginPage() {
   const login = useAuthStore((s) => s.login);
@@ -72,162 +65,105 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen bg-canvas">
-      <div className="relative hidden w-[46%] flex-col justify-between overflow-hidden bg-gradient-to-br from-[#0b1f3a] via-[#123a6b] to-[#1d4ed8] p-10 text-white lg:flex">
-        <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-sky-400/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-32 -left-16 h-96 w-96 rounded-full bg-blue-300/15 blur-3xl" />
-        <div className="relative">
-          <div className="flex items-center gap-3">
-            <span className="sidebar-logo-tile h-14 w-14">
-              <img src="/evat-logo.png" alt="EVAT" className="h-12 w-12 object-contain" />
-            </span>
+    <div className="relative flex min-h-screen items-center justify-center bg-canvas px-4 py-10" data-testid="login-page">
+      <button
+        type="button"
+        onClick={toggleTheme}
+        className="absolute right-4 top-4 inline-flex h-[32px] w-[32px] items-center justify-center rounded-lg border border-subtle bg-surface text-muted transition-colors hover:border-primary/40 hover:text-ink"
+        aria-label={mode === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
+        title={mode === "dark" ? "Giao diện sáng" : "Giao diện tối"}
+      >
+        {mode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      </button>
+
+      <div className="w-full max-w-[400px]">
+        <div className="mb-5 flex flex-col items-center text-center">
+          <span className="sidebar-logo-tile h-14 w-14">
+            <img src="/evat-logo.png" alt="EVAT" className="h-12 w-12 object-contain" />
+          </span>
+          <h1 className="mt-3 text-[22px] font-semibold tracking-tight text-ink">Đăng nhập EVAT</h1>
+          <p className="mt-1 text-xs text-muted">Hệ thống đánh giá lỗ hổng nội bộ</p>
+        </div>
+
+        <div className="rounded-card border border-subtle bg-surface p-6 shadow-[0_8px_28px_rgba(15,23,42,0.08)]" data-testid="login-card">
+          <form onSubmit={onSubmit} className="space-y-4" noValidate>
+            {error ? <ErrorBanner message={error} /> : null}
             <div>
-              <p className="text-3xl font-bold tracking-tight">EVAT</p>
-              <p className="mt-0.5 text-xs text-blue-100/85">Evidence-based Vulnerability Assessment &amp; Threat modeling</p>
-            </div>
-          </div>
-          <h1 className="mt-12 max-w-md text-[28px] font-semibold leading-snug">
-            Đánh giá lỗ hổng dựa trên bằng chứng, kết nối thẳng tới mô hình mối đe dọa.
-          </h1>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-blue-100/85">
-            Nạp dữ liệu quét lỗ hổng, Kubernetes, mạng và Active Directory vào một đồ thị thống nhất. Xác minh từng phát hiện, lượng hóa tồn dư và theo dõi đường tấn công tới tài sản trọng yếu.
-          </p>
-        </div>
-        <div className="relative space-y-4">
-          {FEATURES.map((feature) => {
-            const Icon = feature.icon;
-            return (
-              <div key={feature.title} className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/20">
-                  <Icon className="h-4 w-4" aria-hidden />
-                </span>
-                <div>
-                  <p className="text-sm font-semibold">{feature.title}</p>
-                  <p className="mt-0.5 max-w-sm text-xs leading-relaxed text-blue-100/75">{feature.text}</p>
-                </div>
+              <label htmlFor="login-username" className="evat-label">
+                Tên đăng nhập
+              </label>
+              <div className="relative">
+                <UserIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+                <input
+                  id="login-username"
+                  name="username"
+                  autoComplete="username"
+                  className="evat-input pl-9"
+                  placeholder="vd: lead"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  autoFocus
+                />
               </div>
-            );
-          })}
-        </div>
-        <p className="relative text-[11px] text-blue-100/60">Triển khai nội bộ, air-gapped · Dữ liệu ở lại trong hạ tầng của bạn</p>
-      </div>
-
-      <div className="relative flex flex-1 flex-col">
-        <div className="flex items-center justify-between p-5 lg:justify-end">
-          <div className="flex items-center gap-2 lg:hidden">
-            <span className="sidebar-logo-tile h-9 w-9">
-              <img src="/evat-logo.png" alt="EVAT" className="h-8 w-8 object-contain" />
-            </span>
+            </div>
             <div>
-              <p className="text-base font-bold leading-none text-ink">EVAT</p>
-              <p className="mt-1 text-[10px] text-muted">Evidence-based VA &amp; Threat modeling</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-medium text-muted transition-colors hover:border-primary/40 hover:text-ink"
-            aria-label={mode === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
-          >
-            {mode === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-            {mode === "dark" ? "Sáng" : "Tối"}
-          </button>
-        </div>
-
-        <div className="flex flex-1 items-center justify-center px-5 pb-10">
-          <div className="w-full max-w-[420px]">
-            <div className="mb-6">
-              <h2 className="text-[22px] font-semibold tracking-tight text-ink">Đăng nhập EVAT</h2>
-              <p className="mt-1 text-sm text-muted">Sử dụng tài khoản nội bộ được cấp bởi quản trị nền tảng.</p>
-            </div>
-
-            <form onSubmit={onSubmit} className="space-y-4" noValidate>
-              {error ? <ErrorBanner message={error} /> : null}
-              <div>
-                <label htmlFor="login-username" className="evat-label">
-                  Tên đăng nhập
-                </label>
-                <div className="relative">
-                  <UserIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-                  <input
-                    id="login-username"
-                    name="username"
-                    autoComplete="username"
-                    className="evat-input pl-9"
-                    placeholder="vd: lead"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    autoFocus
-                  />
-                </div>
+              <label htmlFor="login-password" className="evat-label">
+                Mật khẩu
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
+                <input
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  className="evat-input pl-9 pr-10"
+                  placeholder="Nhập mật khẩu"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
               </div>
-              <div>
-                <label htmlFor="login-password" className="evat-label">
-                  Mật khẩu
-                </label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-                  <input
-                    id="login-password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    className="evat-input pl-9 pr-10"
-                    placeholder="Nhập mật khẩu"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
+            </div>
+            <Button type="submit" variant="primary" size="md" loading={submitting} icon={<LogIn className="h-4 w-4" />} className="w-full">
+              {submitting ? "Đang đăng nhập…" : "Đăng nhập"}
+            </Button>
+          </form>
+
+          {demoOrder.length > 0 ? (
+            <div className="mt-5 border-t border-subtle pt-4">
+              <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-wider text-muted">Tài khoản demo</p>
+              <div className="grid grid-cols-4 gap-1.5">
+                {demoOrder.map((account) => (
                   <button
+                    key={account.username}
                     type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+                    onClick={() => applyDemo(account)}
+                    data-testid={`demo-account-${account.username}`}
+                    title={`${account.display_name} · ${account.role}`}
+                    className={cn(
+                      "h-8 truncate rounded-md border px-1.5 font-mono text-[11px] font-medium transition-colors",
+                      selectedDemo === account.username
+                        ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30"
+                        : "border-subtle bg-canvas/40 text-muted hover:border-primary/40 hover:text-ink",
+                    )}
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {account.username}
                   </button>
-                </div>
+                ))}
               </div>
-              <Button type="submit" variant="primary" size="md" loading={submitting} icon={<LogIn className="h-4 w-4" />} className="w-full">
-                {submitting ? "Đang đăng nhập…" : "Đăng nhập"}
-              </Button>
-            </form>
-
-            {demoOrder.length > 0 ? (
-              <div className="mt-7">
-                <div className="mb-2 flex items-center gap-2">
-                  <div className="h-px flex-1 bg-subtle" />
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Tài khoản demo</span>
-                  <div className="h-px flex-1 bg-subtle" />
-                </div>
-                <p className="mb-2 text-center text-[11px] text-muted">Bấm để điền tài khoản, sau đó chọn “Đăng nhập”.</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {demoOrder.map((account) => (
-                    <button
-                      key={account.username}
-                      type="button"
-                      onClick={() => applyDemo(account)}
-                      data-testid={`demo-account-${account.username}`}
-                      className={cn(
-                        "rounded-lg border px-3 py-2 text-left transition-colors",
-                        selectedDemo === account.username
-                          ? "border-primary bg-primary/5 ring-1 ring-primary/30"
-                          : "border-subtle bg-surface hover:border-primary/40 hover:bg-primary/5",
-                      )}
-                    >
-                      <p className="text-[12px] font-semibold text-ink">{account.display_name}</p>
-                      <p className="mt-0.5 text-[10px] text-muted">
-                        {ROLE_SHORT[account.role]} · {ROLE_LABELS[account.role]}
-                      </p>
-                      <p className="mt-1 font-mono text-[11px] text-primary">{account.username}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            <p className="mt-8 text-center text-[11px] text-muted">EVAT v2.0 · Flat Slate + Blue · Hoạt động hoàn toàn nội bộ</p>
-          </div>
+            </div>
+          ) : null}
         </div>
+
+        <p className="mt-4 text-center text-[10px] text-muted">EVAT v2.3.3 · Air-gapped</p>
       </div>
     </div>
   );

@@ -56,7 +56,7 @@ export function MoreMenu({ items, label = "Thao tác khác", align = "right", cl
         data-testid={testId}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "inline-flex h-9 w-9 items-center justify-center rounded-lg border border-subtle bg-surface text-muted transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-ink",
+          "inline-flex h-[32px] w-[32px] items-center justify-center rounded-lg border border-subtle bg-surface text-muted transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-ink",
           buttonClassName,
         )}
       >

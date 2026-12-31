@@ -126,7 +126,7 @@ export function GraphOverridePanel({
       {members.length > 1 ? (
         <div className="mb-3">
           <label htmlFor="override-raw-node" className="evat-label">
-            Thành phần áp dụng trong khối
+            Thành phần áp dụng
           </label>
           <Select id="override-raw-node" data-testid="override-raw-node" value={rawKey} onChange={(event) => setRawKey(event.target.value)}>
             {members.map((key) => (
@@ -138,13 +138,13 @@ export function GraphOverridePanel({
         </div>
       ) : (
         <p className="mb-3 text-[10px] text-muted" data-testid="override-raw-node">
-          Khóa thành phần: <span className="font-mono text-ink">{rawKey}</span>
+          Khóa: <span className="font-mono text-ink">{rawKey}</span>
         </p>
       )}
 
       {node.manual_overrides && node.manual_overrides.length > 0 ? (
         <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] text-muted">Trường đã override:</span>
+          <span className="text-[10px] text-muted">Đã override:</span>
           {node.manual_overrides.map((field) => (
             <Badge key={field} tone="primary" className="font-mono">
               {field}
@@ -159,18 +159,25 @@ export function GraphOverridePanel({
       ) : null}
 
       <div className="space-y-3">
-        <div className="rounded-lg border border-subtle bg-canvas/40 px-3 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-                <Crown className="h-3.5 w-3.5 text-critical" aria-hidden />
-                Crown Jewel
-              </p>
-              <p className="mt-0.5 text-[10px] text-muted">Gắn/bỏ thủ công; giá trị đã ghi đè được bảo toàn khi nạp lại dữ liệu.</p>
-            </div>
+        <div className="rounded-lg border border-subtle bg-canvas/40 p-3">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+            <Crown className="h-3.5 w-3.5 text-critical" aria-hidden />
+            Crown Jewel
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <input
+              className="evat-input min-w-0 flex-1"
+              data-testid="override-reason"
+              placeholder="Lý do (tùy chọn)"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              disabled={readOnly || node.is_crown_jewel}
+              maxLength={500}
+            />
             <Button
               variant={node.is_crown_jewel ? "danger" : "secondary"}
-              size="sm"
+              size="md"
+              className="shrink-0"
               loading={busy === "crown"}
               disabled={readOnly || busy !== null}
               onClick={() => void toggleCrown()}
@@ -179,23 +186,14 @@ export function GraphOverridePanel({
               {node.is_crown_jewel ? "Bỏ Crown Jewel" : "Đánh dấu Crown Jewel"}
             </Button>
           </div>
-          <input
-            className="evat-input mt-2"
-            data-testid="override-reason"
-            placeholder="Lý do (tùy chọn khi đánh dấu Crown Jewel)"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            disabled={readOnly || node.is_crown_jewel}
-            maxLength={500}
-          />
         </div>
 
-        <div className="rounded-lg border border-subtle bg-canvas/40 px-3 py-2.5">
+        <div className="rounded-lg border border-subtle bg-canvas/40 p-3">
           <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
             <MapPin className="h-3.5 w-3.5 text-primary" aria-hidden />
             Trust Boundary &amp; Zone
           </p>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="mt-2 grid grid-cols-2 gap-2">
             <div>
               <label htmlFor="override-trust-input" className="evat-label">
                 Trust Boundary
@@ -228,7 +226,7 @@ export function GraphOverridePanel({
           <div className="mt-2 flex justify-end">
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               loading={busy === "boundary"}
               disabled={readOnly || busy !== null}
               onClick={() => void saveBoundary()}
@@ -239,16 +237,13 @@ export function GraphOverridePanel({
           </div>
         </div>
 
-        <div className="rounded-lg border border-subtle bg-canvas/40 px-3 py-2.5">
+        <div className="rounded-lg border border-subtle bg-canvas/40 p-3">
           <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
             <GitMerge className="h-3.5 w-3.5 text-warn" aria-hidden />
             Gộp 2 node bị tách nhầm
           </p>
-          <p className="mt-0.5 text-[10px] text-muted">
-            Node hiện tại sẽ được gộp vào node đích; cạnh, phát hiện và khóa nguồn được ánh xạ lại khi nạp lại dữ liệu.
-          </p>
-          <div className="mt-2 flex flex-wrap items-end gap-2">
-            <div className="min-w-[200px] flex-1">
+          <div className="mt-2 flex items-end gap-2">
+            <div className="min-w-0 flex-1">
               <label htmlFor="override-merge-target" className="evat-label">
                 Node đích
               </label>
@@ -269,7 +264,8 @@ export function GraphOverridePanel({
             </div>
             <Button
               variant="danger"
-              size="sm"
+              size="md"
+              className="shrink-0"
               loading={busy === "merge"}
               disabled={readOnly || busy !== null || !mergeTarget}
               onClick={() => void merge()}

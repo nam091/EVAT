@@ -784,13 +784,43 @@ try {
   const demoChips = await page.locator('[data-testid^="demo-account-"]').count();
   record("login-demo-accounts", demoChips === 4, `chips=${demoChips}`);
   await shot(page, "login");
+  const loginLayout = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="login-card"]')?.getBoundingClientRect();
+    const text = document.body.innerText;
+    return {
+      cx: card ? card.left + card.width / 2 : 0,
+      cy: card ? card.top + card.height / 2 : 0,
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      cardWidth: card?.width || 0,
+      marketing: text.includes("VA-first, bằng chứng trước") || text.includes("Đánh giá lỗ hổng dựa trên bằng chứng, kết nối thẳng"),
+      demoNote: text.includes("Bấm để điền tài khoản"),
+    };
+  });
+  record(
+    "login-centered-minimal",
+    Math.abs(loginLayout.cx - loginLayout.vw / 2) <= 8 &&
+      Math.abs(loginLayout.cy - loginLayout.vh / 2) <= 70 &&
+      loginLayout.cardWidth <= 400 &&
+      !loginLayout.marketing &&
+      !loginLayout.demoNote,
+    JSON.stringify(loginLayout),
+  );
   await page.click('[data-testid="demo-account-lead"]');
   await page.click('button[type="submit"]');
   await page.waitForSelector('[data-testid="project-list"]', { timeout: 15000 });
   const demoCard = page.locator('[data-testid="project-card"]', { hasText: "Demo EVAT" }).first();
   record("seeded-demo-project-visible", (await demoCard.count()) === 1, "EVAT-DEMO visible after login");
+  const projectsLayout = await page.evaluate(() => {
+    const wrap = document.querySelector('[data-testid="app-main"] > div');
+    const card = document.querySelector('[data-testid="project-card"]');
+    const wrapW = wrap?.getBoundingClientRect().width || 0;
+    const cardW = card?.getBoundingClientRect().width || 0;
+    return { wrap: Math.round(wrapW), card: Math.round(cardW), ratio: wrapW > 0 ? Number((cardW / wrapW).toFixed(3)) : 0 };
+  });
+  record("projects-card-full-width-balanced", projectsLayout.ratio >= 0.95, JSON.stringify(projectsLayout));
   const health = await api(null, "/health");
-  record("health-version-2-3-2", health.version === "2.3.2" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
+  record("health-version-2-3-3", health.version === "2.3.3" && health.rls_enabled_tables === 10 && health.rls_forced_all === true, `version=${health.version} rls=${health.rls_enabled_tables}/${health.rls_expected_tables}`);
   const indexResponse = await fetch(`${BASE}/`);
   const cspHeader = indexResponse.headers.get("content-security-policy") || "";
   record("csp-worker-src", cspHeader.includes("worker-src 'self' blob:"), cspHeader.slice(0, 160));
@@ -802,7 +832,7 @@ try {
   const temp = await api(leadToken, "/projects", {
     method: "POST",
     expectStatus: 201,
-    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.3.2 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
+    body: { name: tempProjectName, code: tempProjectCode, description: "Dự án kiểm thử tự động EVAT v2.3.3 (sẽ xóa sau khi kiểm thử)", status: "DRAFT" },
   });
   tempProjectId = temp.id;
   await page.goto(`${BASE}/#/projects/${tempProjectId}/ingest`, { waitUntil: "domcontentloaded" });
@@ -863,7 +893,7 @@ try {
   );
   await shot(page, "ingest-architecture-result");
 
-  note("2. Demo DFD v2.3.2: Level0 Trust Boundary frames + integrated same-name boundaries, complex blocks, merged labels, 10px border clearance, geometry 1440/1280/1024, Focus, Level1 stubs, report exports");
+  note("2. Demo DFD v2.3.3: Level0 Trust Boundary frames + integrated same-name boundaries, complex blocks, merged labels, 10px border clearance, geometry 1440/1280/1024, Focus, Level1 stubs, report exports");
   await page.goto(`${BASE}/#/projects/${demoProject.id}/diagram`, { waitUntil: "domcontentloaded" });
   await waitDiagramReady(page, { minNodes: 8 });
   await clearToasts(page);
@@ -949,19 +979,32 @@ try {
   await shot(page, "dfd-level0-1440");
 
   await page.click('[data-testid="diagram-more-menu"]');
-  await page.waitForSelector('[data-testid="diagram-export-png-2x"]', { timeout: 5000 });
+  await page.waitForSelector('[data-testid="diagram-json-open"]', { timeout: 5000 });
+  const moreLabels = (await page.locator('[role="menu"] [role="menuitem"]').allInnerTexts()).map((item) => item.replace(/\s+/g, " ").trim());
+  record(
+    "diagram-more-menu-only-secondary",
+    moreLabels.length >= 3 &&
+      moreLabels.some((label) => label.includes("Làm mới")) &&
+      moreLabels.some((label) => label.includes("Xem JSON dữ liệu")) &&
+      moreLabels.some((label) => label.includes("Đặt lại bố cục")) &&
+      !moreLabels.some((label) => /PNG|SVG|Draw\.io/i.test(label)),
+    moreLabels.join(" | "),
+  );
+  await page.keyboard.press("Escape");
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-menu-png-2x"]', { timeout: 5000 });
   const level0Png2Path = path.join(SHOT_DIR, "evat-dfd-level0.png");
-  const level0Png2 = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-2x"]'), level0Png2Path);
+  const level0Png2 = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-png-2x"]'), level0Png2Path);
   const png2Info = readPng(level0Png2Path);
   record(
     "diagram-export-level0-png-2x-white",
     level0Png2.filename === "evat-dfd-level0.png" && level0Png2.size > 5000 && png2Info.width >= 1800 && png2Info.pixel(2, 2).every((v) => v === 255),
     `${level0Png2.filename} ${png2Info.width}x${png2Info.height} corner=${png2Info.pixel(2, 2).join(",")}`,
   );
-  await page.click('[data-testid="diagram-more-menu"]');
-  await page.waitForSelector('[data-testid="diagram-export-png-3x"]', { timeout: 5000 });
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-menu-png-3x"]', { timeout: 5000 });
   const level0Png3Path = path.join(SHOT_DIR, "evat-dfd-level0@3x.png");
-  const level0Png3 = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-3x"]'), level0Png3Path);
+  const level0Png3 = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-png-3x"]'), level0Png3Path);
   const png3Info = readPng(level0Png3Path);
   const ratio3to2 = png3Info.width / png2Info.width;
   record(
@@ -1013,7 +1056,7 @@ try {
   const noOverflow1440 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   record("layout-no-horizontal-overflow-1440", noOverflow1440, "1440px");
 
-  note("2b. DFD v2.3.2: neutral edges + casing + lane separation, Spotlight hover/pin edge & node, Esc/background clear, dark mode, export clean");
+  note("2b. DFD v2.3.3: neutral edges + casing + lane separation, Spotlight hover/pin edge & node, Esc/background clear, dark mode, export clean");
   const staticStyle = await page.evaluate(() => {
     const edges = Array.from(document.querySelectorAll("path[data-edge-id]"));
     const casings = Array.from(document.querySelectorAll("path[data-edge-casing]"));
@@ -1399,10 +1442,10 @@ try {
   );
   await page.mouse.move(10, 10);
   await shot(page, "dfd-focus-db01");
-  await page.click('[data-testid="diagram-more-menu"]');
-  await page.waitForSelector('[data-testid="diagram-export-png-2x"]', { timeout: 5000 });
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-menu-png-2x"]', { timeout: 5000 });
   const focusPngPath = path.join(SHOT_DIR, "evat-dfd-focus-db-01.png");
-  const focusPng = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-2x"]'), focusPngPath);
+  const focusPng = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-png-2x"]'), focusPngPath);
   const focusPngInfo = readPng(focusPngPath);
   record(
     "diagram-export-focus-filename-white",
@@ -1466,20 +1509,20 @@ try {
   await page.waitForTimeout(220);
   await shot(page, "dfd-level1-corp-breadcrumb");
 
-  await page.click('[data-testid="diagram-more-menu"]');
-  await page.waitForSelector('[data-testid="diagram-export-svg"]', { timeout: 5000 });
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-menu-svg"]', { timeout: 5000 });
   const svgPath = path.join(SHOT_DIR, "evat-dfd-chi-tiet-corp-evat-local.svg");
-  const svgDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-svg"]'), svgPath);
+  const svgDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-svg"]'), svgPath);
   const svgText = readFileSync(svgPath, "utf8");
   record(
-    "diagram-export-svg-current-view",
+    "diagram-export-menu-svg-current-view",
     svgDownload.filename === "evat-dfd-chi-tiet-corp-evat-local.svg" && svgDownload.size > 1000 && svgText.includes("<svg") && svgText.includes('fill="#ffffff"') && svgText.includes("CORP.EVAT.LOCAL") && !svgText.includes("DB-01"),
     `${svgDownload.filename} (${svgDownload.size} bytes)`,
   );
-  await page.click('[data-testid="diagram-more-menu"]');
-  await page.waitForSelector('[data-testid="diagram-export-png-2x"]', { timeout: 5000 });
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-menu-png-2x"]', { timeout: 5000 });
   const pngPath = path.join(SHOT_DIR, "evat-dfd-chi-tiet-corp-evat-local.png");
-  const pngDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-2x"]'), pngPath);
+  const pngDownload = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-png-2x"]'), pngPath);
   const pngInfo = readPng(pngPath);
   record(
     "diagram-export-png-current-view",
@@ -1542,10 +1585,10 @@ try {
   );
   await page.mouse.move(10, 10);
   await shot(page, "dfd-attack-path");
-  await page.click('[data-testid="diagram-more-menu"]');
-  await page.waitForSelector('[data-testid="diagram-export-png-2x"]', { timeout: 5000 });
+  await page.click('[data-testid="diagram-export-menu"]');
+  await page.waitForSelector('[data-testid="diagram-export-menu-png-2x"]', { timeout: 5000 });
   const attackPngPath = path.join(SHOT_DIR, "evat-dfd-attack-path.png");
-  const attackPng = await downloadByClick(page, () => page.click('[data-testid="diagram-export-png-2x"]'), attackPngPath);
+  const attackPng = await downloadByClick(page, () => page.click('[data-testid="diagram-export-menu-png-2x"]'), attackPngPath);
   const attackPngInfo = readPng(attackPngPath);
   record(
     "diagram-export-attack-path-png",
@@ -1675,6 +1718,19 @@ try {
   await page.waitForSelector('[data-testid="kpi-layer-1"]', { timeout: 15000 });
   await page.waitForSelector('[data-testid="tcvn-card"]', { timeout: 15000 });
   await page.waitForTimeout(450);
+  const overviewMotion = await page.evaluate(() => {
+    const bar = document.querySelector('.evat-bar-grow');
+    return {
+      bars: document.querySelectorAll('.evat-bar-grow').length,
+      numbers: document.querySelectorAll('[data-animated-number="true"]').length,
+      animation: bar ? getComputedStyle(bar).animationName : "",
+    };
+  });
+  record(
+    "overview-motion-progress-numbers",
+    overviewMotion.bars >= 6 && overviewMotion.numbers >= 16 && overviewMotion.animation.includes("evat-bar-grow"),
+    JSON.stringify(overviewMotion),
+  );
   const overviewText = await page.locator("body").innerText();
   const overviewMainText = await page.locator("main").innerText();
   const tcvnCardText = await page.locator('[data-testid="tcvn-card"]').innerText();
@@ -1860,7 +1916,7 @@ try {
   );
   await clearToasts(page);
 
-  note("4a. Sidebar v2.3.2: measured active indicator over 5 tabs, hierarchy/badges/footer, collapse rail 240↔64 at 1440/1280, dark mode");
+  note("4a. Sidebar v2.3.3: measured active indicator over 5 tabs, hierarchy/badges/footer, collapse rail 240↔64 at 1440/1280, dark mode");
   const sidebarAudit = await page.evaluate(() => {
     const sidebar = document.querySelector('[data-testid="sidebar"]');
     if (!sidebar) return null;
@@ -1899,9 +1955,10 @@ try {
         sidebarAudit.classes.includes("dark:bg-slate-950") &&
         sidebarAudit.classes.includes("dark:border-slate-800/80") &&
         sidebarAudit.borderRight === "1px" &&
-        sidebarAudit.groups.length === 2 &&
+        sidebarAudit.groups.length === 3 &&
         sidebarAudit.groups[0].includes("dữ liệu & mô hình") &&
         sidebarAudit.groups[1].includes("đánh giá & báo cáo") &&
+        sidebarAudit.groups[2].includes("hệ thống") &&
         sidebarAudit.footerName === "lead" &&
         sidebarAudit.footerRole === "Trưởng nhóm VA" &&
         sidebarAudit.roleCount === 1 &&
@@ -1915,7 +1972,7 @@ try {
         sidebarAudit.badgeClasses.includes("rounded-full") &&
         sidebarAudit.projectSelectClasses.includes("bg-white") &&
         sidebarAudit.projectSelectClasses.includes("border-slate-200/80") &&
-        sidebarAudit.versionText.includes("2.3.2"),
+        sidebarAudit.versionText.includes("2.3.3"),
     ),
     JSON.stringify(sidebarAudit),
   );
@@ -2187,6 +2244,33 @@ try {
   await page.waitForSelector('[data-testid="findings-table"]', { timeout: 15000 });
   const demoRows = await page.locator('[data-testid="findings-table"] tbody tr').count();
   record("verifications-demo-rows", demoRows === 45, `rows=${demoRows}`);
+  const verifMotion = await page.evaluate(() => {
+    const bar = document.querySelector('.evat-bar-grow');
+    return {
+      bars: document.querySelectorAll('.evat-bar-grow').length,
+      numbers: document.querySelectorAll('[data-animated-number="true"]').length,
+      animation: bar ? getComputedStyle(bar).animationName : "",
+    };
+  });
+  record(
+    "verifications-motion-progress-numbers",
+    verifMotion.bars >= 2 && verifMotion.numbers >= 8 && verifMotion.animation.includes("evat-bar-grow"),
+    JSON.stringify(verifMotion),
+  );
+  const verifHeaderOrder = await page.evaluate(() => {
+    const header = document.querySelector('[data-testid="verifications-more-menu"]')?.parentElement?.parentElement;
+    const buttons = Array.from(header?.querySelectorAll('button') || []);
+    const x = (el) => (el ? Math.round(el.getBoundingClientRect().left) : 0);
+    const refresh = buttons.find((b) => (b.textContent || "").trim() === "Tải lại");
+    const exp = header?.querySelector('[data-testid="export-menu-button"]');
+    const more = header?.querySelector('[data-testid="verifications-more-menu"]');
+    return { refresh: x(refresh), export: x(exp), more: x(more) };
+  });
+  record(
+    "verifications-header-order-export-before-more",
+    verifHeaderOrder.refresh > 0 && verifHeaderOrder.refresh < verifHeaderOrder.export && verifHeaderOrder.export < verifHeaderOrder.more,
+    JSON.stringify(verifHeaderOrder),
+  );
   await page.selectOption('[data-testid="findings-filter-domain"]', "HOST_AUDIT");
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="findings-table"] tbody tr').length === 2, null, { timeout: 5000 });
   record("verifications-host-audit-filter", true, "HOST_AUDIT filter → 2 findings");
@@ -2198,6 +2282,15 @@ try {
   await webadminRow.click();
   await page.waitForSelector('[data-testid="verify-drawer"]', { timeout: 5000 });
   await page.waitForSelector('[data-testid="evidence-list"]', { timeout: 10000 });
+  const verifyDrawerCopy = await page.locator('[data-testid="verify-drawer"]').innerText();
+  record(
+    "verify-drawer-copy-trimmed",
+    !verifyDrawerCopy.includes("Lỗ hổng tồn tại theo bằng chứng") &&
+      !verifyDrawerCopy.includes("giảm tối đa 2 bậc") &&
+      !verifyDrawerCopy.includes("Cảnh báo này được giữ nguyên") &&
+      !verifyDrawerCopy.includes("Tối thiểu 3 ký tự"),
+    verifyDrawerCopy.replace(/\s+/g, " ").slice(0, 160),
+  );
   record("verification-drawer-seeded-evidence", (await page.locator('[data-testid="evidence-list"]').innerText()).includes("poc-sample.png"), "seeded finding evidence visible");
   await page.waitForTimeout(450);
   await clearToasts(page);
@@ -2340,6 +2433,56 @@ try {
   record("admin-project-403", adminProjects.detail?.code === "PLATFORM_ADMIN_NO_PROJECT_ACCESS", adminProjects.detail?.code || "");
   await logout(page);
 
+  note("7b. Settings: AI Provider + Prompt + theme, save persists, 3 tabs");
+  await login(page, "lead");
+  await page.click('[data-testid="nav-settings"]');
+  await page.waitForSelector('[data-testid="settings-page"]', { timeout: 10000 });
+  await page.waitForSelector('[data-testid="settings-ai-provider"]', { timeout: 10000 });
+  const settingsTabs = (await page.locator('[data-testid="settings-tabs"] button').allInnerTexts()).map((item) => item.trim());
+  record(
+    "settings-tabs-provider-prompt-appearance",
+    settingsTabs.length === 3 && settingsTabs.includes("Provider AI") && settingsTabs.includes("Prompt AI") && settingsTabs.includes("Giao diện"),
+    settingsTabs.join(" | "),
+  );
+  await page.selectOption('[data-testid="settings-ai-provider"]', "openai_compatible");
+  await page.fill('[data-testid="settings-ai-model"]', "evat-ui-test");
+  await page.fill('[data-testid="settings-ai-endpoint"]', "http://10.0.0.50:8080/v1/chat/completions");
+  await page.fill('[data-testid="settings-ai-timeout"]', "25");
+  await page.fill('[data-testid="settings-ai-temperature"]', "0.3");
+  await page.fill('[data-testid="settings-ai-max-tokens"]', "500");
+  await page.click('[data-testid="settings-tab-prompt"]');
+  await page.waitForSelector('[data-testid="settings-ai-prompt"]', { timeout: 5000 });
+  await page.fill('[data-testid="settings-ai-prompt"]', "UI prompt {component} — {category}");
+  await page.click('[data-testid="settings-save"]');
+  await page.waitForSelector('[data-testid="evat-toast"]:has-text("Đã lưu cài đặt AI")', { timeout: 10000 });
+  const settingsToken = await tokenOf(page);
+  const savedAi = await api(settingsToken, "/settings/ai");
+  record(
+    "settings-ai-save-persist",
+    savedAi.ai.provider === "openai_compatible" &&
+      savedAi.ai.model === "evat-ui-test" &&
+      savedAi.ai.endpoint === "http://10.0.0.50:8080/v1/chat/completions" &&
+      savedAi.ai.timeout_seconds === 25 &&
+      savedAi.ai.temperature === 0.3 &&
+      savedAi.ai.max_tokens === 500 &&
+      savedAi.ai.system_prompt === "UI prompt {component} — {category}" &&
+      savedAi.ai.enable_ai_advisory === false,
+    JSON.stringify({ provider: savedAi.ai.provider, model: savedAi.ai.model, endpoint: savedAi.ai.endpoint, prompt: savedAi.ai.system_prompt, enabled: savedAi.ai.enable_ai_advisory }),
+  );
+  await clearToasts(page);
+  await page.click('[data-testid="settings-tab-appearance"]');
+  await page.waitForSelector('[data-testid="settings-theme-dark"]', { timeout: 5000 });
+  await page.click('[data-testid="settings-theme-dark"]');
+  await page.waitForFunction(() => document.documentElement.classList.contains("dark"), null, { timeout: 5000 });
+  const themeSaved = await page.evaluate(() => ({ dark: document.documentElement.classList.contains("dark"), stored: localStorage.getItem("evat_theme") }));
+  await page.click('[data-testid="settings-theme-light"]');
+  await page.waitForFunction(() => !document.documentElement.classList.contains("dark"), null, { timeout: 5000 });
+  record("settings-theme-appearance", themeSaved.dark && themeSaved.stored === "dark", JSON.stringify(themeSaved));
+  await page.click('[data-testid="settings-tab-provider"]');
+  await clearToasts(page);
+  await shot(page, "settings-ai-provider");
+  await logout(page);
+
   note("8. Temp project: node drawer findings-first + manual override accordion (Crown / Boundary / Merge) + screenshots");
   await login(page, "lead");
   evidenceSnapshotBefore = evidenceFiles();
@@ -2371,6 +2514,25 @@ try {
   await page.click('[data-testid="node-override-toggle"]');
   await page.waitForSelector('[data-testid="graph-override-panel"]', { timeout: 5000 });
   record("node-override-accordion-open", await page.locator('[data-testid="graph-override-panel"]').isVisible(), "accordion opens manually");
+  const overrideUi = await page.evaluate(() => {
+    const panel = document.querySelector('[data-testid="graph-override-panel"]');
+    const text = panel?.innerText || "";
+    const h = (selector) => Math.round(document.querySelector(selector)?.getBoundingClientRect().height || 0);
+    return {
+      longCopy: /bảo toàn khi nạp lại|ánh xạ lại khi nạp lại/.test(text),
+      trustH: h('[data-testid="override-trust-input"]'),
+      saveH: h('[data-testid="override-boundary-save"]'),
+      mergeH: h('[data-testid="override-merge-target"]'),
+      mergeBtnH: h('[data-testid="override-merge-button"]'),
+    };
+  });
+  record(
+    "node-override-compact-aligned",
+    !overrideUi.longCopy &&
+      Math.abs(overrideUi.trustH - overrideUi.saveH) <= 2 &&
+      Math.abs(overrideUi.mergeH - overrideUi.mergeBtnH) <= 2,
+    JSON.stringify(overrideUi),
+  );
   await page.waitForTimeout(350);
   await clearToasts(page);
   await shot(page, "manual-override-panel");
@@ -2516,6 +2678,17 @@ try {
     body: { finding_ref_id: "x", status: "CONFIRMED", evidence_note: "không được phép" },
   });
   record("dev-readonly-api-403", devWrite.detail?.code === "READ_ONLY_ROLE", devWrite.detail?.code || "");
+  await page.goto(`${BASE}/#/settings`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector('[data-testid="settings-page"]', { timeout: 10000 });
+  await page.waitForSelector('[data-testid="settings-ai-provider"]', { timeout: 10000 });
+  const devSettings = await page.evaluate(() => ({
+    disabled: Boolean(document.querySelector('[data-testid="settings-ai-provider"]')?.disabled),
+    save: Boolean(document.querySelector('[data-testid="settings-save"]')),
+    note: (document.querySelector('[data-testid="settings-page"]')?.innerText || "").includes("Chỉ Trưởng nhóm VA"),
+  }));
+  record("dev-readonly-settings", devSettings.disabled && !devSettings.save && devSettings.note, JSON.stringify(devSettings));
+  const devSettingsWrite = await api(devToken, "/settings/ai", { method: "PUT", expectStatus: 403, body: { provider: "ollama" } });
+  record("dev-readonly-settings-api-403", devSettingsWrite.detail?.code === "FORBIDDEN", devSettingsWrite.detail?.code || "");
 
   note("14. Runtime hygiene checks");
   record("elk-web-worker-used", workerUrls.some((url) => url.includes("elkWorker") || url.startsWith("blob:")), workerUrls.slice(0, 3).join(" | ") || "no worker captured");

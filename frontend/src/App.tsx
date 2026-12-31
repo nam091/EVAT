@@ -13,6 +13,7 @@ import { IngestPage } from "./pages/IngestPage";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { StridePage } from "./pages/StridePage";
 import { VerificationsPage } from "./pages/VerificationsPage";
 
@@ -86,6 +87,13 @@ function AppRoutes() {
         </AppShell>
       );
     }
+    if (route.segments[0] === "settings") {
+      return (
+        <AppShell>
+          <SettingsPage />
+        </AppShell>
+      );
+    }
     return (
       <AppShell>
         <ForbiddenPage
@@ -107,6 +115,14 @@ function AppRoutes() {
           actionLabel="Về danh sách dự án"
           actionPath="/projects"
         />
+      </AppShell>
+    );
+  }
+
+  if (route.segments[0] === "settings") {
+    return (
+      <AppShell>
+        <SettingsPage />
       </AppShell>
     );
   }

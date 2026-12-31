@@ -62,8 +62,9 @@ def ai_advisory(
     if not flags["enable_ai_advisory"]:
         raise fail(403, "AI_ADVISORY_DISABLED", "AI Advisory đang tắt (EVAT_ENABLE_AI_ADVISORY=false).")
     settings = get_settings()
-    if not settings.ai_endpoint:
-        raise fail(422, "AI_NOT_CONFIGURED", "Chưa cấu hình endpoint LLM nội bộ/ZDR (EVAT_AI_ENDPOINT).")
+    ai_config = settings_service.get_ai_config(session)
+    if not ai_config["endpoint"]:
+        raise fail(422, "AI_NOT_CONFIGURED", "Chưa cấu hình endpoint LLM nội bộ/ZDR.")
     matrix = stride_service.build_stride_matrix(session, project)
     row = next((r for r in matrix["rows"] if r["target_type"] == payload.target_type and r["target_key"] == payload.target_key), None)
     if row is None:
@@ -71,28 +72,32 @@ def ai_advisory(
     cell = row["cells"].get(payload.stride_category.upper())
     if cell is None:
         raise fail(422, "INVALID_STRIDE_CATEGORY", "Hạng mục STRIDE không hợp lệ.")
-    prompt_lines = [
-        "Bạn là trợ lý gợi ý câu hỏi kiểm tra STRIDE cho kỹ sư VA. Không kết luận an toàn, chỉ đặt câu hỏi và nháp khuyến nghị.",
-        f"Thành phần: {row['label']} ({row['kind']}), trust boundary: {row['trust_boundary']}",
-        f"Hạng mục: {payload.stride_category.upper()}",
-        "Câu hỏi gợi ý có sẵn: " + " | ".join(cell["guided_prompts"]),
-        "Bằng chứng tự động: " + ", ".join(a["title"] for a in cell["auto"][:5]),
-    ]
+    prompt = settings_service.render_ai_prompt(
+        ai_config["system_prompt"],
+        {
+            "component": row["label"],
+            "kind": row["kind"],
+            "trust_boundary": row["trust_boundary"],
+            "category": payload.stride_category.upper(),
+            "guided_prompts": " | ".join(cell["guided_prompts"]),
+            "evidence": ", ".join(a["title"] for a in cell["auto"][:5]),
+        },
+    )
     if payload.question:
-        prompt_lines.append("Câu hỏi bổ sung của kỹ sư: " + payload.question[:500])
+        prompt += "\nCâu hỏi bổ sung của kỹ sư: " + payload.question[:500]
     import httpx
 
     try:
         response = httpx.post(
-            settings.ai_endpoint,
-            headers={"Authorization": f"Bearer {settings.ai_api_key}"} if settings.ai_api_key else {},
+            ai_config["endpoint"],
+            headers={"Authorization": f"Bearer {ai_config['api_key']}"} if ai_config["api_key"] else {},
             json={
-                "model": settings.ai_model or "internal",
-                "messages": [{"role": "user", "content": "\n".join(prompt_lines)}],
-                "temperature": 0.1,
-                "max_tokens": 400,
+                "model": ai_config["model"] or "internal",
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": ai_config["temperature"],
+                "max_tokens": ai_config["max_tokens"],
             },
-            timeout=settings.ai_timeout_seconds,
+            timeout=ai_config["timeout_seconds"],
         )
         response.raise_for_status()
         data = response.json()
@@ -113,11 +118,11 @@ def ai_advisory(
         action="ai.advisory_generated",
         target_type="stride",
         target_id=f"{payload.target_type}:{payload.target_key}:{payload.stride_category}",
-        detail={"verification_status": "UNVERIFIED", "model": settings.ai_model},
+        detail={"verification_status": "UNVERIFIED", "model": ai_config["model"]},
     )
     return {
         "advisory": text.strip(),
         "verification_status": "UNVERIFIED",
-        "model": settings.ai_model,
+        "model": ai_config["model"],
         "notice": "Đầu ra AI chỉ mang tính gợi ý và bắt buộc ở trạng thái UNVERIFIED cho tới khi kỹ sư kiểm chứng.",
     }

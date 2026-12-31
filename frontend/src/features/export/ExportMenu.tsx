@@ -58,7 +58,7 @@ export function ExportMenu({
         aria-expanded={open}
         data-testid={testId}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:border-primary/50 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50"
+        className="inline-flex h-[32px] items-center gap-1.5 rounded-lg border border-subtle bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:border-primary/50 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50"
       >
         <Download className="h-3.5 w-3.5 text-muted" aria-hidden />
         {label}
