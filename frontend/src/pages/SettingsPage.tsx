@@ -207,7 +207,7 @@ export function SettingsPage() {
       {loading && !ai ? (
         <LoadingBlock label="Đang tải cài đặt…" />
       ) : ai ? (
-        <div className="space-y-4">
+        <div className="motion-stagger space-y-4">
           {!canEdit ? <InfoNote>Chỉ Trưởng nhóm VA hoặc Quản trị nền tảng được sửa cài đặt.</InfoNote> : null}
 
           <SegmentedControl

@@ -14,7 +14,7 @@ export function AnimatedNumber({
   decimals = 0,
   prefix = "",
   suffix = "",
-  duration = 280,
+  duration = 680,
   delay = 0,
   className,
   testId,
@@ -45,7 +45,7 @@ export function AnimatedNumber({
       const started = performance.now();
       const tick = (now: number) => {
         const progress = Math.min(1, (now - started) / duration);
-        const eased = 1 - Math.pow(1 - progress, 3);
+        const eased = progress >= 1 ? 1 : 1 - Math.pow(2, -10 * progress);
         const next = from + (safeValue - from) * eased;
         setDisplay(next);
         if (progress < 1) {
@@ -118,7 +118,7 @@ export function SegmentedControl({
       <span
         aria-hidden
         data-testid={testId ? `${testId}-indicator` : undefined}
-        className="pointer-events-none absolute inset-y-0.5 left-0.5 rounded-md bg-primary shadow-sm transition-transform duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
+        className="pointer-events-none absolute inset-y-0.5 left-0.5 rounded-md bg-primary shadow-sm transition-transform duration-[260ms] ease-[cubic-bezier(0.34,1.2,0.64,1)]"
         style={{
           width: `calc((100% - 4px) / ${Math.max(1, items.length)})`,
           transform: `translateX(${activeIndex * 100}%)`,

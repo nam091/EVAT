@@ -45,7 +45,7 @@ function LayerCard({
   children: React.ReactNode;
 }) {
   return (
-    <Card className="flex h-full flex-col p-4" data-testid={`kpi-layer-${step}`}>
+    <Card className="evat-card-lift flex h-full flex-col p-4" data-testid={`kpi-layer-${step}`}>
       <div className="flex items-center gap-2.5">
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary/10 text-[11px] font-bold text-primary">{step}</span>
         <h3 className="min-w-0 truncate text-[13px] font-semibold text-ink">{title}</h3>
@@ -64,7 +64,7 @@ export function KpiLayers({ summary, showLateral = true }: { summary: Verificati
   const originalPct = Math.min(100, (summary.risk_score_original / maxScore) * 100);
 
   return (
-    <div className="grid gap-4 xl:grid-cols-3">
+    <div className="motion-stagger grid gap-4 xl:grid-cols-3">
       <LayerCard step={1} title="Phơi nhiễm gốc">
         <div className="flex items-end gap-2">
           <AnimatedNumber value={total} className="text-kpi font-semibold text-ink" testId="kpi-total" />

@@ -1004,3 +1004,841 @@
     transition: none !important;
   }
 }
+
+/* Motion v2.3.3: kinetic precision */
+@keyframes evat-rise-in {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes evat-row-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes evat-menu-item-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes evat-nav-icon-pop {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  45% {
+    transform: scale(1.22) rotate(-6deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes evat-bar-sheen {
+  from {
+    translate: -110% 0;
+  }
+  to {
+    translate: 110% 0;
+  }
+}
+
+@keyframes mobile-drawer-in {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes mobile-drawer-out {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: -100% 0;
+  }
+}
+
+@keyframes mobile-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mobile-backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes mobile-topbar-in {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.motion-stagger > * {
+  animation: evat-rise-in 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.motion-stagger > *:nth-child(1) {
+  animation-delay: 40ms;
+}
+.motion-stagger > *:nth-child(2) {
+  animation-delay: 80ms;
+}
+.motion-stagger > *:nth-child(3) {
+  animation-delay: 120ms;
+}
+.motion-stagger > *:nth-child(4) {
+  animation-delay: 160ms;
+}
+.motion-stagger > *:nth-child(5) {
+  animation-delay: 200ms;
+}
+.motion-stagger > *:nth-child(6) {
+  animation-delay: 240ms;
+}
+.motion-stagger > *:nth-child(7) {
+  animation-delay: 280ms;
+}
+.motion-stagger > *:nth-child(8) {
+  animation-delay: 320ms;
+}
+.motion-stagger > *:nth-child(9) {
+  animation-delay: 360ms;
+}
+.motion-stagger > *:nth-child(n + 10) {
+  animation-delay: 400ms;
+}
+
+.motion-table tbody tr {
+  animation: evat-row-in 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.motion-table tbody tr:nth-child(1) {
+  animation-delay: 20ms;
+}
+.motion-table tbody tr:nth-child(2) {
+  animation-delay: 44ms;
+}
+.motion-table tbody tr:nth-child(3) {
+  animation-delay: 68ms;
+}
+.motion-table tbody tr:nth-child(4) {
+  animation-delay: 92ms;
+}
+.motion-table tbody tr:nth-child(5) {
+  animation-delay: 116ms;
+}
+.motion-table tbody tr:nth-child(6) {
+  animation-delay: 140ms;
+}
+.motion-table tbody tr:nth-child(7) {
+  animation-delay: 164ms;
+}
+.motion-table tbody tr:nth-child(8) {
+  animation-delay: 188ms;
+}
+.motion-table tbody tr:nth-child(9) {
+  animation-delay: 212ms;
+}
+.motion-table tbody tr:nth-child(10) {
+  animation-delay: 236ms;
+}
+.motion-table tbody tr:nth-child(11) {
+  animation-delay: 260ms;
+}
+.motion-table tbody tr:nth-child(n + 12) {
+  animation-delay: 284ms;
+}
+
+.page-enter {
+  animation: evat-page-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes evat-page-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.modal-backdrop {
+  transition: opacity 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.modal-panel {
+  opacity: 0;
+  transform: translateY(14px) scale(0.95);
+  transition:
+    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 340ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+.modal-panel[data-state="open"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.drawer-backdrop {
+  transition: opacity 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.drawer-panel {
+  transform: translateX(100%);
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dropdown-panel {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.97);
+  transform-origin: top;
+  transition:
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 280ms cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+.dropdown-panel[data-state="open"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.dropdown-panel > * {
+  animation: evat-menu-item-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.dropdown-panel > *:nth-child(1) {
+  animation-delay: 20ms;
+}
+.dropdown-panel > *:nth-child(2) {
+  animation-delay: 42ms;
+}
+.dropdown-panel > *:nth-child(3) {
+  animation-delay: 64ms;
+}
+.dropdown-panel > *:nth-child(4) {
+  animation-delay: 86ms;
+}
+.dropdown-panel > *:nth-child(5) {
+  animation-delay: 108ms;
+}
+.dropdown-panel > *:nth-child(6) {
+  animation-delay: 130ms;
+}
+.dropdown-panel > *:nth-child(n + 7) {
+  animation-delay: 152ms;
+}
+
+@keyframes evat-pop-in {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+    scale: 0.97;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+.pop-in {
+  animation: evat-pop-in 280ms cubic-bezier(0.34, 1.2, 0.64, 1) both;
+}
+
+@keyframes evat-collapse-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.collapse-in {
+  animation: evat-collapse-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes evat-theme-rotate {
+  from {
+    transform: rotate(-90deg) scale(0.6);
+    opacity: 0.35;
+  }
+  to {
+    transform: rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+.theme-icon-rotate {
+  display: inline-flex;
+  animation: evat-theme-rotate 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.sidebar-nav-indicator {
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, height;
+}
+
+.sidebar-logo-tile {
+  transition:
+    transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 240ms ease;
+}
+.sidebar-logo-tile:hover {
+  transform: rotate(-4deg) scale(1.05);
+}
+
+[data-testid="sidebar"] {
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-testid="sidebar-collapse-toggle"] {
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 160ms ease,
+    background-color 160ms ease;
+}
+[data-testid="sidebar-collapse-toggle"]:hover {
+  transform: scale(1.12);
+}
+
+[data-testid="sidebar-project-select"] {
+  transition:
+    border-color 180ms ease,
+    box-shadow 240ms ease,
+    background-color 180ms ease;
+}
+[data-testid="sidebar-project-select"]:hover {
+  box-shadow: 0 6px 16px -12px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.sidebar-nav-btn {
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.sidebar-nav-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.sidebar-nav-btn svg {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.sidebar-nav-btn:hover:not(:disabled) svg {
+  transform: scale(1.14) rotate(-4deg);
+}
+.sidebar-nav-btn[aria-current="page"] svg {
+  animation: evat-nav-icon-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.mobile-drawer-backdrop {
+  animation: mobile-backdrop-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.mobile-drawer-backdrop[data-closing="true"] {
+  animation: mobile-backdrop-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+.mobile-drawer-panel {
+  animation: mobile-drawer-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: translate;
+}
+.mobile-drawer-panel[data-closing="true"] {
+  animation: mobile-drawer-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+.mobile-topbar {
+  animation: mobile-topbar-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.evat-btn {
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 220ms ease,
+    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.evat-btn:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+.evat-btn:not(:disabled):active {
+  transform: translateY(0) scale(0.97);
+  transition-duration: 80ms;
+}
+.evat-btn svg {
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.evat-btn:not(:disabled):hover svg:not(.animate-spin) {
+  transform: scale(1.12) rotate(-4deg);
+}
+
+.evat-card {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease;
+}
+.evat-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 20%, var(--border-subtle));
+  box-shadow:
+    0 10px 24px -18px rgba(15, 23, 42, 0.32),
+    0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.dark .evat-card:hover {
+  box-shadow: 0 14px 30px -20px rgba(0, 0, 0, 0.75);
+}
+.evat-card-lift:hover {
+  transform: translateY(-2px);
+}
+
+.evat-input {
+  transition:
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.toast-item {
+  animation: evat-toast-in 340ms cubic-bezier(0.22, 1.25, 0.36, 1) both;
+  transition:
+    opacity 200ms ease,
+    transform 200ms cubic-bezier(0.4, 0, 1, 1);
+}
+@keyframes evat-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+.toast-item[data-closing="true"] {
+  opacity: 0;
+  transform: translateX(26px) scale(0.97);
+}
+
+.kpi-bar-fill {
+  transition: width 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.evat-bar-grow {
+  position: relative;
+  overflow: hidden;
+  transform-origin: left center;
+  animation: evat-bar-grow 760ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.evat-bar-grow::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
+  translate: -110% 0;
+  animation: evat-bar-sheen 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.55s 1 both;
+  pointer-events: none;
+}
+
+/* Login choreography: draw the blueprint, then land each control */
+@keyframes login-draw-line {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0.15;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes login-zone-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+  to {
+    opacity: 0.72;
+    scale: 1;
+  }
+}
+
+@keyframes login-node-pop {
+  0% {
+    opacity: 0;
+    scale: 0;
+  }
+  62% {
+    opacity: 1;
+    scale: 1.35;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes login-logo-ripple {
+  0% {
+    opacity: 0;
+    scale: 1;
+  }
+  28% {
+    opacity: 0.42;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.75;
+  }
+}
+
+@keyframes login-logo-drop {
+  0% {
+    opacity: 0;
+    translate: 0 -20px;
+    scale: 0.78;
+  }
+  62% {
+    opacity: 1;
+    translate: 0 3px;
+    scale: 1.04;
+  }
+  100% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes login-card-rise {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+    scale: 0.985;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes login-accent-draw {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 0.9;
+  }
+}
+
+@keyframes login-reveal-v2 {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes login-grid-in {
+  from {
+    opacity: 0;
+    scale: 1.04;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.login-backdrop {
+  animation: login-fade-in 700ms ease both;
+}
+
+.login-grid {
+  transform-origin: center;
+  animation: login-grid-in 1050ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.login-topo-zones rect {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: login-zone-in 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.login-topo-zones rect:nth-child(1) {
+  animation-delay: 300ms;
+}
+.login-topo-zones rect:nth-child(2) {
+  animation-delay: 380ms;
+}
+
+.login-topo-lines path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: login-draw-line 820ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-topo-nodes circle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: login-node-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.login-topbar {
+  animation: login-fade-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.login-theme-toggle {
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 160ms ease,
+    color 160ms ease,
+    background-color 160ms ease;
+}
+.login-theme-toggle:hover {
+  transform: rotate(-8deg) scale(1.06);
+}
+.login-theme-toggle:active {
+  transform: rotate(0deg) scale(0.94);
+}
+
+.login-logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-logo-ripple {
+  position: absolute;
+  inset: -2px;
+  border-radius: 14px;
+  border: 1px solid var(--primary);
+  opacity: 0;
+  pointer-events: none;
+  animation: login-logo-ripple 950ms cubic-bezier(0.16, 1, 0.3, 1) 220ms both;
+}
+
+.login-logo-tile {
+  transition:
+    transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 240ms ease;
+}
+.login-logo-tile:hover {
+  transform: rotate(-4deg) scale(1.06);
+}
+
+.login-logo-reveal {
+  animation: login-logo-drop 620ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.login-card {
+  overflow: hidden;
+  animation: login-card-rise 540ms cubic-bezier(0.16, 1, 0.3, 1) 100ms both;
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 300ms ease,
+    border-color 240ms ease;
+}
+.login-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--primary) 24%, var(--border-subtle));
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 30px 56px -34px rgba(15, 23, 42, 0.36);
+}
+.dark .login-card:hover {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.28),
+    0 34px 64px -36px rgba(0, 0, 0, 0.72);
+}
+
+.login-card-accent {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--primary), transparent);
+  opacity: 0.9;
+  transform-origin: left center;
+  pointer-events: none;
+  animation: login-accent-draw 760ms cubic-bezier(0.22, 1, 0.36, 1) 300ms both;
+}
+
+.login-reveal {
+  animation: login-reveal-v2 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.login-seq-2 {
+  animation-delay: 110ms;
+}
+.login-seq-3 {
+  animation-delay: 180ms;
+}
+.login-seq-4 {
+  animation-delay: 280ms;
+}
+.login-seq-5 {
+  animation-delay: 350ms;
+}
+.login-seq-6 {
+  animation-delay: 420ms;
+}
+.login-seq-7 {
+  animation-delay: 500ms;
+}
+.login-seq-8 {
+  animation-delay: 580ms;
+}
+
+.login-field:focus-within .login-field-icon {
+  transform: translateY(-50%) scale(1.12);
+}
+
+.login-submit {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 240ms ease,
+    background-color 160ms ease;
+}
+.login-submit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.28) 48%, transparent 70%);
+  translate: -120% 0;
+  transition: translate 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.login-submit:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 28px -14px color-mix(in srgb, var(--primary) 72%, transparent);
+}
+.login-submit:hover:not(:disabled)::after {
+  translate: 120% 0;
+}
+.login-submit:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-stagger > *,
+  .motion-table tbody tr,
+  .dropdown-panel > *,
+  .evat-bar-grow::after,
+  .mobile-drawer-backdrop,
+  .mobile-drawer-panel,
+  .mobile-topbar,
+  .page-enter,
+  .toast-item,
+  .sim-flow-pulse,
+  .whatif-eliminated-dash,
+  .pop-in,
+  .collapse-in,
+  .theme-icon-rotate,
+  .evat-bar-grow,
+  .sidebar-nav-btn[aria-current="page"] svg,
+  .login-backdrop,
+  .login-grid,
+  .login-topo-zones rect,
+  .login-topo-lines path,
+  .login-topo-nodes circle,
+  .login-logo-ripple,
+  .login-logo-reveal,
+  .login-card,
+  .login-card-accent,
+  .login-reveal,
+  .login-topbar,
+  .login-submit::after {
+    animation: none !important;
+  }
+  .modal-backdrop,
+  .modal-panel,
+  .drawer-backdrop,
+  .drawer-panel,
+  .dropdown-panel,
+  .toast-item,
+  .kpi-bar-fill,
+  .sidebar-nav-indicator,
+  .diagram-node,
+  .diagram-edge-group,
+  .diagram-edge-label,
+  .evat-btn,
+  .evat-btn svg,
+  .evat-card,
+  .evat-input,
+  .sidebar-logo-tile,
+  [data-testid="sidebar"],
+  [data-testid="sidebar-collapse-toggle"],
+  [data-testid="sidebar-project-select"],
+  .sidebar-nav-btn,
+  .sidebar-nav-btn svg,
+  .login-theme-toggle,
+  .login-logo-tile,
+  .login-card,
+  .login-field-icon,
+  .login-submit,
+  .login-submit::after {
+    transition: none !important;
+  }
+  .evat-btn:not(:disabled):hover,
+  .evat-btn:not(:disabled):active,
+  .evat-btn:not(:disabled):hover svg:not(.animate-spin),
+  .evat-card-lift:hover,
+  .sidebar-logo-tile:hover,
+  .sidebar-nav-btn:hover:not(:disabled) svg,
+  .login-theme-toggle:hover,
+  .login-theme-toggle:active,
+  .login-logo-tile:hover,
+  .login-card:hover,
+  .login-submit:hover:not(:disabled),
+  .login-submit:active:not(:disabled) {
+    transform: none !important;
+  }
+  .login-topo-lines path {
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+  }
+  .login-topo-nodes circle {
+    opacity: 1 !important;
+  }
+  .modal-panel,
+  .drawer-panel,
+  .dropdown-panel {
+    opacity: 1;
+    transform: none;
+  }
+}

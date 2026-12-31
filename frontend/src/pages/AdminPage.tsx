@@ -560,7 +560,7 @@ export function AdminPage() {
                   }
                 />
                 <div className="overflow-x-auto">
-                  <table className="evat-table" data-testid="admin-users-table">
+                  <table className="evat-table motion-table" data-testid="admin-users-table">
                     <thead>
                       <tr>
                         <th>Người dùng</th>
@@ -664,7 +664,7 @@ export function AdminPage() {
                 </CardBody>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="evat-table" data-testid="admin-audit-table">
+                  <table className="evat-table motion-table" data-testid="admin-audit-table">
                     <thead>
                       <tr>
                         <th>Thời gian</th>

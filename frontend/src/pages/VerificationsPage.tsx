@@ -302,7 +302,7 @@ export function VerificationsPage({ project }: { project: Project }) {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="evat-table" data-testid="findings-table">
+                <table className="evat-table motion-table" data-testid="findings-table">
                   <thead>
                     <tr>
                       {canBulk ? (

@@ -3,7 +3,7 @@ import { cn } from "./cn";
 
 export function Card({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("rounded-card border border-subtle bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:shadow-[0_4px_14px_rgba(15,23,42,0.07)]", className)} {...rest}>
+    <div className={cn("evat-card rounded-card border border-subtle bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow duration-[180ms] ease-[cubic-bezier(0.16,1,0.3,1)] hover:shadow-[0_4px_14px_rgba(15,23,42,0.07)]", className)} {...rest}>
       {children}
     </div>
   );

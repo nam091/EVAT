@@ -365,9 +365,9 @@ export function ProjectsPage() {
           }
         />
       ) : (
-        <div className="grid gap-4" data-testid="project-list">
+        <div className="motion-stagger grid gap-4" data-testid="project-list">
           {projects.map((project) => (
-            <Card key={project.id} className="flex h-full flex-col" data-testid="project-card">
+            <Card key={project.id} className="evat-card-lift flex h-full flex-col" data-testid="project-card">
               <div className="flex items-start justify-between gap-3 px-5 pt-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">

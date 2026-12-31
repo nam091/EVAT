@@ -33,7 +33,7 @@ export function Button({ variant = "secondary", size = "md", loading = false, ic
     <button
       type="button"
       className={cn(
-        "inline-flex items-center justify-center font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed whitespace-nowrap",
+        "evat-btn inline-flex items-center justify-center font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed whitespace-nowrap",
         variantClasses[variant],
         sizeClasses[size],
         className,

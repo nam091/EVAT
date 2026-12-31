@@ -783,7 +783,7 @@ try {
   await page.waitForSelector("#login-username");
   const demoChips = await page.locator('[data-testid^="demo-account-"]').count();
   record("login-demo-accounts", demoChips === 4, `chips=${demoChips}`);
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(1350);
   await shot(page, "login");
   const loginLayout = await page.evaluate(() => {
     const card = document.querySelector('[data-testid="login-card"]')?.getBoundingClientRect();

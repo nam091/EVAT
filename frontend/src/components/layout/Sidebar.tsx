@@ -286,7 +286,7 @@ export function SidebarContent({
         data-testid={`nav-${item.key}`}
         aria-current={item.active ? "page" : undefined}
         className={cn(
-          "group relative z-10 flex w-full items-center rounded-lg text-left text-[13px] font-medium outline-none transition-colors duration-[160ms] focus-visible:ring-2 focus-visible:ring-primary/40",
+          "sidebar-nav-btn group relative z-10 flex w-full items-center rounded-lg text-left text-[13px] font-medium outline-none transition-colors duration-[160ms] focus-visible:ring-2 focus-visible:ring-primary/40",
           collapsed ? "h-10 justify-center px-0" : "h-9 gap-2.5 px-3",
           item.active ? "text-primary" : "text-muted hover:bg-primary/5 hover:text-ink",
           disabled && "cursor-not-allowed opacity-45 hover:bg-transparent hover:text-muted",
@@ -510,7 +510,7 @@ export function SidebarContent({
             title={collapsed ? "Cài đặt" : undefined}
             aria-current={route.segments[0] === "settings" ? "page" : undefined}
             className={cn(
-              "group relative mb-1 flex w-full items-center rounded-lg text-left text-[13px] font-medium transition-colors duration-[160ms]",
+              "sidebar-nav-btn group relative mb-1 flex w-full items-center rounded-lg text-left text-[13px] font-medium transition-colors duration-[160ms]",
               collapsed ? "h-10 justify-center px-0" : "gap-2.5 px-3 py-2",
               route.segments[0] === "settings" ? "bg-primary/10 text-primary" : "text-muted hover:bg-primary/5 hover:text-ink",
             )}
@@ -536,7 +536,7 @@ export function SidebarContent({
             title={collapsed ? "Quản trị nền tảng" : undefined}
             aria-current={route.segments[0] === "admin" ? "page" : undefined}
             className={cn(
-              "group relative mb-1 flex w-full items-center rounded-lg text-left text-[13px] font-medium transition-colors duration-[160ms]",
+              "sidebar-nav-btn group relative mb-1 flex w-full items-center rounded-lg text-left text-[13px] font-medium transition-colors duration-[160ms]",
               collapsed ? "h-10 justify-center px-0" : "gap-2.5 px-3 py-2",
               route.segments[0] === "admin" ? "bg-primary/10 text-primary" : "text-muted hover:bg-primary/5 hover:text-ink",
             )}

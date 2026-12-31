@@ -528,7 +528,7 @@ export function StridePage({ project }: { project: Project }) {
         <LoadingBlock label="Đang dựng ma trận STRIDE…" />
       ) : matrix && summary ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="motion-stagger grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {[
               { label: "Đối tượng", value: summary.rows },
               { label: "Độ bao phủ", value: `${summary.coverage_pct}%` },
@@ -589,7 +589,7 @@ export function StridePage({ project }: { project: Project }) {
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="evat-table min-w-[940px]" data-testid="stride-matrix">
+                    <table className="evat-table motion-table min-w-[940px]" data-testid="stride-matrix">
                       <thead>
                         <tr>
                           <th className="sticky left-0 z-10 min-w-[224px] bg-surface">Đối tượng</th>
@@ -685,7 +685,7 @@ export function StridePage({ project }: { project: Project }) {
                       </InfoNote>
                     </div>
                     <div className="overflow-x-auto">
-                      <table className="evat-table">
+                      <table className="evat-table motion-table">
                         <thead>
                           <tr>
                             <th>Phát hiện</th>

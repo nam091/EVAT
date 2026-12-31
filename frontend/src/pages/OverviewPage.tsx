@@ -365,7 +365,7 @@ export function OverviewPage({ project }: { project: Project }) {
 
           {kpi.tcvn ? <TcvnCard tcvn={kpi.tcvn} /> : null}
 
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="motion-stagger grid gap-4 xl:grid-cols-2">
             <Card className="flex h-full flex-col">
               <CardHeader
                 title="Đường tấn công &amp; điểm nghẽn"
@@ -662,7 +662,7 @@ export function OverviewPage({ project }: { project: Project }) {
                     </span>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="motion-stagger grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="rounded-lg border border-pass/30 bg-pass/5 px-3 py-2.5">
                       <p className="flex items-center gap-1.5 text-[11px] font-semibold text-pass">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
@@ -709,7 +709,7 @@ export function OverviewPage({ project }: { project: Project }) {
                   />
 
                   {diffTab === "findings" ? (
-                    <div className="grid gap-4 lg:grid-cols-3">
+                    <div className="motion-stagger grid gap-4 lg:grid-cols-3">
                       <div>
                         <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-pass">
                           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
@@ -733,7 +733,7 @@ export function OverviewPage({ project }: { project: Project }) {
                       </div>
                     </div>
                   ) : (
-                    <div className="grid gap-4 lg:grid-cols-3">
+                    <div className="motion-stagger grid gap-4 lg:grid-cols-3">
                       <div>
                         <h3 className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-pass">
                           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />

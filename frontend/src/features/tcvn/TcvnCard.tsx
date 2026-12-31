@@ -26,7 +26,7 @@ export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
         }
       />
       <CardBody className="flex-1 space-y-4">
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="motion-stagger grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
           {tcvn.groups.map((group) => {
             const unresolvedPct = group.total > 0 ? Math.min(100, Math.round((group.unresolved / group.total) * 100)) : 0;
             return (
@@ -61,7 +61,7 @@ export function TcvnCard({ tcvn }: { tcvn: TcvnPayload }) {
               {tcvn.overall.unresolved} phát hiện chưa xử lý · {tcvn.overall.compliant_groups}/{tcvn.overall.total_groups} nhóm chưa có phát hiện
             </span>
           </div>
-          <div className="grid gap-2 sm:grid-cols-5">
+          <div className="motion-stagger grid gap-2 sm:grid-cols-5">
             {tcvn.levels.map((level) => (
               <div
                 key={level.level}

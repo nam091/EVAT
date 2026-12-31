@@ -524,7 +524,7 @@ export function IngestPage({ project }: { project: Project }) {
         <InfoNote className="mb-4">Vai trò DEV_INFRA chỉ được xem dữ liệu — không thể nạp tệp hoặc thay đổi trạng thái dự án.</InfoNote>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="motion-stagger grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         {SOURCES.map((source) => (
           <SourceCard key={source.kind} source={source} projectId={project.id} disabled={readOnly} onUploaded={onUploaded} />
         ))}
@@ -582,7 +582,7 @@ export function IngestPage({ project }: { project: Project }) {
           </CardBody>
         ) : (
           <div className="overflow-x-auto">
-            <table className="evat-table" data-testid="ingest-history-table">
+            <table className="evat-table motion-table" data-testid="ingest-history-table">
               <thead>
                 <tr>
                   <th>Thời gian</th>
