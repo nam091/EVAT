@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Eye, EyeOff, Lock, LogIn, Moon, ShieldCheck, Sun, User as UserIcon } from "lucide-react";
 import { api, errorMessage } from "../lib/api";
 import { navigate } from "../lib/router";
@@ -18,7 +18,6 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [accounts, setAccounts] = useState<DemoAccount[]>([]);
   const [selectedDemo, setSelectedDemo] = useState<string | null>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -47,21 +46,6 @@ export function LoginPage() {
     setError(null);
   };
 
-  const handleCardPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const card = cardRef.current;
-    if (!card) return;
-    const rect = card.getBoundingClientRect();
-    card.style.setProperty("--login-mx", `${event.clientX - rect.left}px`);
-    card.style.setProperty("--login-my", `${event.clientY - rect.top}px`);
-  };
-
-  const handleCardPointerLeave = () => {
-    const card = cardRef.current;
-    if (!card) return;
-    card.style.removeProperty("--login-mx");
-    card.style.removeProperty("--login-my");
-  };
-
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!username.trim() || !password) {
@@ -83,104 +67,90 @@ export function LoginPage() {
   return (
     <div className="login-stage" data-testid="login-page">
       <div className="login-backdrop" aria-hidden="true">
-        <span className="login-aurora login-aurora-a" />
-        <span className="login-aurora login-aurora-b" />
-        <span className="login-aurora login-aurora-c" />
         <div className="login-grid" />
-        <svg className="login-mesh" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" focusable="false">
-          <g className="login-radar">
-            <circle cx="720" cy="450" r="210" />
-            <circle cx="720" cy="450" r="320" className="login-ring-dashed" />
-            <circle cx="720" cy="450" r="430" className="login-ring-faint" />
-            <circle cx="720" cy="450" r="540" className="login-ring-dashed login-ring-slow" />
+        <svg className="login-topology" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" focusable="false">
+          <g className="login-topo-zones">
+            <rect x="180" y="242" width="200" height="112" rx="4" />
+            <rect x="1060" y="566" width="200" height="112" rx="4" />
           </g>
-          <g className="login-links">
-            <path d="M110 150 L260 260 L430 120 L590 230" />
-            <path d="M110 150 L190 450 L140 730 L300 640 L470 790" />
-            <path d="M1260 160 L1100 250 L960 120 L820 230" />
-            <path d="M1260 160 L1330 330 L1230 480 L1290 760 L1110 680 L940 810" />
-            <path d="M590 230 L820 230" />
-            <path d="M190 450 L300 640" />
-            <path d="M1230 480 L1110 680" />
-            <path d="M430 120 L590 230" />
+          <g className="login-topo-lines">
+            <path d="M96 120 V780" />
+            <path d="M96 160 H210 V260 H310" />
+            <path d="M96 330 H180 V420" />
+            <path d="M96 500 H240 V590 H340" />
+            <path d="M96 680 H190 V740" />
+            <path d="M210 260 V420 H180" />
+            <path d="M310 260 H390 V200" />
+            <path d="M240 590 H390 V650" />
+            <path d="M1344 120 V780" />
+            <path d="M1344 160 H1230 V260 H1130" />
+            <path d="M1344 330 H1260 V420" />
+            <path d="M1344 500 H1200 V590 H1100" />
+            <path d="M1344 680 H1250 V740" />
+            <path d="M1230 260 V420 H1260" />
+            <path d="M1130 260 H1050 V200" />
+            <path d="M1200 590 H1050 V650" />
+            <path d="M390 200 H520 V150" />
+            <path d="M1050 200 H920 V150" />
+            <path d="M390 650 H520 V720" />
+            <path d="M1050 650 H920 V720" />
           </g>
-          <g className="login-links-flow">
-            <path d="M110 150 L260 260 L430 120 L590 230" />
-            <path d="M1260 160 L1100 250 L960 120 L820 230" />
-            <path d="M140 730 L300 640 L470 790" />
-            <path d="M1290 760 L1110 680 L940 810" />
-            <path d="M190 450 L110 150" />
-            <path d="M1230 480 L1330 330" />
-          </g>
-          <g className="login-nodes">
-            <circle cx="110" cy="150" r="13" className="login-node-halo" />
-            <circle cx="110" cy="150" r="3.2" className="login-node-dot" />
-            <circle cx="260" cy="260" r="2.6" className="login-node-dot" />
-            <circle cx="430" cy="120" r="2.6" className="login-node-dot" />
-            <circle cx="590" cy="230" r="3" className="login-node-dot" />
-            <circle cx="1260" cy="160" r="13" className="login-node-halo" />
-            <circle cx="1260" cy="160" r="3.2" className="login-node-dot" />
-            <circle cx="1100" cy="250" r="2.6" className="login-node-dot" />
-            <circle cx="960" cy="120" r="2.6" className="login-node-dot" />
-            <circle cx="820" cy="230" r="3" className="login-node-dot" />
-            <circle cx="140" cy="730" r="13" className="login-node-halo" />
-            <circle cx="140" cy="730" r="3.2" className="login-node-dot" />
-            <circle cx="300" cy="640" r="2.6" className="login-node-dot" />
-            <circle cx="470" cy="790" r="3" className="login-node-dot" />
-            <circle cx="1290" cy="760" r="13" className="login-node-halo" />
-            <circle cx="1290" cy="760" r="3.2" className="login-node-dot" />
-            <circle cx="1110" cy="680" r="2.6" className="login-node-dot" />
-            <circle cx="940" cy="810" r="3" className="login-node-dot" />
-            <circle cx="190" cy="450" r="3" className="login-node-dot" />
-            <circle cx="1230" cy="480" r="3" className="login-node-dot" />
-            <circle cx="1330" cy="330" r="2.6" className="login-node-dot" />
+          <g className="login-topo-nodes">
+            <circle cx="96" cy="120" r="3" />
+            <circle cx="96" cy="330" r="3" />
+            <circle cx="96" cy="500" r="3" />
+            <circle cx="96" cy="680" r="3" />
+            <circle cx="310" cy="260" r="3.5" className="is-accent" />
+            <circle cx="390" cy="200" r="3" />
+            <circle cx="340" cy="590" r="3.5" className="is-accent" />
+            <circle cx="390" cy="650" r="3" />
+            <circle cx="520" cy="150" r="3" />
+            <circle cx="520" cy="720" r="3" />
+            <circle cx="1344" cy="120" r="3" />
+            <circle cx="1344" cy="330" r="3" />
+            <circle cx="1344" cy="500" r="3" />
+            <circle cx="1344" cy="680" r="3" />
+            <circle cx="1130" cy="260" r="3.5" className="is-accent" />
+            <circle cx="1050" cy="200" r="3" />
+            <circle cx="1100" cy="590" r="3.5" className="is-accent" />
+            <circle cx="1050" cy="650" r="3" />
+            <circle cx="920" cy="150" r="3" />
+            <circle cx="920" cy="720" r="3" />
           </g>
         </svg>
-        <span className="login-scanline" />
-        <span className="login-vignette" />
       </div>
 
-      <button
-        type="button"
-        onClick={toggleTheme}
-        className="login-theme-toggle"
-        aria-label={mode === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
-        title={mode === "dark" ? "Giao diện sáng" : "Giao diện tối"}
-      >
-        <span key={mode} className="theme-icon-rotate inline-flex">
-          {mode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </span>
-      </button>
+      <header className="login-topbar">
+        <div className="login-topbar-brand">
+          <img src="/evat-logo.png" alt="" className="h-6 w-6 object-contain" aria-hidden="true" />
+          <span>EVAT</span>
+        </div>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="login-theme-toggle"
+          aria-label={mode === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
+          title={mode === "dark" ? "Giao diện sáng" : "Giao diện tối"}
+        >
+          <span key={mode} className="theme-icon-rotate inline-flex">
+            {mode === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </span>
+        </button>
+      </header>
 
       <main className="login-shell">
         <div className="login-brand">
-          <div className="login-logo-wrap">
-            <span className="login-logo-orbit" aria-hidden="true" />
-            <span className="login-logo-pulse" aria-hidden="true" />
-            <span className="sidebar-logo-tile login-logo-tile">
-              <img src="/evat-logo.png" alt="EVAT" className="h-12 w-12 object-contain" />
-            </span>
-          </div>
-          <h1 className="login-title">
-            Đăng nhập <span className="login-title-accent">EVAT</span>
-          </h1>
-          <p className="login-subtitle">
-            <span className="login-status-dot" aria-hidden="true" />
-            Hệ thống đánh giá lỗ hổng nội bộ
-          </p>
+          <span className="sidebar-logo-tile login-logo-tile login-logo-reveal">
+            <img src="/evat-logo.png" alt="EVAT" className="h-10 w-10 object-contain" />
+          </span>
+          <h1 className="login-title login-reveal login-seq-2">Đăng nhập EVAT</h1>
+          <p className="login-subtitle login-reveal login-seq-3">Hệ thống đánh giá lỗ hổng nội bộ</p>
         </div>
 
-        <div
-          ref={cardRef}
-          className="login-card"
-          data-testid="login-card"
-          onPointerMove={handleCardPointerMove}
-          onPointerLeave={handleCardPointerLeave}
-        >
-          <span className="login-card-sheen" aria-hidden="true" />
-          <form onSubmit={onSubmit} className="space-y-4" noValidate>
+        <div className="login-card" data-testid="login-card">
+          <form onSubmit={onSubmit} className="login-form" noValidate>
             {error ? <ErrorBanner message={error} /> : null}
-            <div className="login-field">
+            <div className="login-field login-reveal login-seq-4">
               <label htmlFor="login-username" className="evat-label">
                 Tên đăng nhập
               </label>
@@ -190,7 +160,7 @@ export function LoginPage() {
                   id="login-username"
                   name="username"
                   autoComplete="username"
-                  className="evat-input login-input pl-9"
+                  className="evat-input login-input"
                   placeholder="vd: lead"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -198,7 +168,7 @@ export function LoginPage() {
                 />
               </div>
             </div>
-            <div className="login-field">
+            <div className="login-field login-reveal login-seq-5">
               <label htmlFor="login-password" className="evat-label">
                 Mật khẩu
               </label>
@@ -209,7 +179,7 @@ export function LoginPage() {
                   name="password"
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
-                  className="evat-input login-input pl-9 pr-10"
+                  className="evat-input login-input login-input-password"
                   placeholder="Nhập mật khẩu"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -218,28 +188,30 @@ export function LoginPage() {
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                  className="login-eye absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-ink"
+                  className="login-eye"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
             </div>
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              loading={submitting}
-              icon={<LogIn className="h-4 w-4" />}
-              className="login-submit w-full"
-            >
-              {submitting ? "Đang đăng nhập…" : "Đăng nhập"}
-            </Button>
+            <div className="login-reveal login-seq-6">
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                loading={submitting}
+                icon={<LogIn className="h-4 w-4" />}
+                className="login-submit w-full"
+              >
+                {submitting ? "Đang đăng nhập…" : "Đăng nhập"}
+              </Button>
+            </div>
           </form>
 
           {demoOrder.length > 0 ? (
-            <div className="login-demo">
+            <div className="login-demo login-reveal login-seq-7">
               <p className="login-demo-label">Tài khoản demo</p>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="login-demo-grid">
                 {demoOrder.map((account) => (
                   <button
                     key={account.username}
@@ -250,7 +222,6 @@ export function LoginPage() {
                     title={`${account.display_name} · ${account.role}`}
                     className="login-demo-chip truncate"
                   >
-                    <span className="login-demo-dot" aria-hidden="true" />
                     {account.username}
                   </button>
                 ))}
@@ -259,7 +230,7 @@ export function LoginPage() {
           ) : null}
         </div>
 
-        <p className="login-foot">
+        <p className="login-foot login-reveal login-seq-8">
           <ShieldCheck className="h-3 w-3" aria-hidden="true" />
           EVAT v2.3.3 · Air-gapped
         </p>
